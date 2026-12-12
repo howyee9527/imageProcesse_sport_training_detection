@@ -1,14 +1,14 @@
 /**
  * 全域參數集中管理設定檔（Configuration Constants）。
  *
- * 1:1 保留原 Python 版本之所有關鍵演算法閾值：
+ * 依據 SDD.md 系統規格書集中管理所有演算法與動作檢測閾值：
  * - 影像前處理（5x5 高斯濾波 + 8x8 YUV-Y 通道 CLAHE, ClipLimit = 2.5）
  * - EMA 指數移動平均平滑係數（alpha = 0.35）
  * - 單側必要關節最低可見度門檻（0.5）與防抖寬限緩衝幀數（15 幀）
- * - 深蹲與二頭肌彎舉之狀態機與姿勢糾正角度閾值
+ * - 深蹲與二頭肌彎舉之狀態機、生物力學姿勢糾正、節奏控制閾值與標準動作規格書
  */
 
-import type { WarningItem } from '../types/fitness';
+import type { ExerciseKey, ExerciseSpec, WarningItem } from '../types/fitness';
 
 // =============================================================================
 // 1. 影像處理緩衝解析度與前處理預設參數
@@ -29,14 +29,14 @@ export const EPSILON = 1e-8;
 export const EMA_ALPHA = 0.35;
 /** 單側必要關節點視為有效之最低可見度門檻（>= 0.5 即視為有效） */
 export const MIN_LANDMARK_VISIBILITY = 0.5;
-/** 實驗指標統計「低信心」之參考門檻 */
+/** 實驗指標統計「低信心幀比例」之核心可見度門檻（SDD 4.4 定義 < 0.6） */
 export const LOW_CONFIDENCE_THRESHOLD = 0.6;
 /** 連續掉幀寬限緩衝幀數：連續超過 15 幀低於門檻才跳出鏡頭調整警告並重置半程狀態 */
 export const MAX_MISSING_FRAMES = 15;
 /** 兩側皆達標時，另一側平均可見度高出此幅度才切換（單側遮擋時零遲滯立即切換） */
 export const SIDE_SWITCH_HYSTERESIS = 0.05;
 /** 瞬間折返類警告（如半程深蹲 / 半程彎舉）維持顯示毫秒數 */
-export const TRANSIENT_WARNING_DURATION_MS = 1600;
+export const TRANSIENT_WARNING_DURATION_MS = 1800;
 
 // =============================================================================
 // 3. 深蹲（Squat）必要關節與狀態機角度閾值（不檢查手腕或臉部）
@@ -55,13 +55,15 @@ export const SQUAT_VALGUS_MIN_ANKLE_WIDTH_PX = 16.0; // 雙踝最小水平距離
 export const SQUAT_KNEE_FORWARD_RATIO = 0.4; // 重心前移判定：膝蓋相對腳踝水平前推 > 0.4 * 小腿長度
 export const SQUAT_HIP_INSUFFICIENT_DROP_RATIO = 0.25; // 髖部下沉不足門檻：髖部高於膝蓋超過 0.25 * 小腿長度
 export const SQUAT_MIN_HOLD_FRAMES = 3; // 狀態轉移與違規確認所需連續達標幀數
+export const SQUAT_MIN_REP_DURATION_SEC = 1.2; // 單次深蹲建議最短耗時（低於此值視為節奏過快）
 
-/** 深蹲姿勢錯誤優先級（數值越小優先順序越高）：膝蓋內扣 > 背部前傾 > 重心前移 > 蹲得不夠深 */
+/** 深蹲姿勢錯誤優先級（數值越小優先順序越高）：膝蓋內扣 > 背部前傾 > 重心前移 > 蹲得不夠深 > 節奏過快 */
 export const SQUAT_WARNING_PRIORITY: Record<string, number> = {
   KNEE_VALGUS: 1,
   TORSO_LEAN: 2,
   WEIGHT_FORWARD: 3,
   SHALLOW_SQUAT: 4,
+  FAST_TEMPO_SQUAT: 5,
 };
 
 // =============================================================================
@@ -75,10 +77,22 @@ export const CURL_FLEX_ANGLE = 45.0; // 彎舉至頂點收縮之肘關節上限�
 export const CURL_HALF_REP_ANGLE = 110.0; // 半程彎舉（收縮高度不足）中間門檻角
 export const CURL_RETURN_EXTEND_ANGLE = 150.0; // 半程彎舉未達頂點即折返下放觸發警告門檻
 export const CURL_UPPER_ARM_MAX_ANGLE = 30.0; // 大臂穩定度（髖-肩-肘夾角）上限（> 30° 視為甩臂借力）
+export const CURL_ARM_VERTICAL_MAX_ANGLE = 32.0; // SDD 5.1.2：大臂相對垂直向下軸夾角上限（> 32° 視為肘部前後擺動）
+export const CURL_TORSO_SWING_MAX_ANGLE = 20.0; // 彎舉時軀幹後仰/前傾借力上限（> 20° 連續 3 幀觸發警告）
 export const CURL_MIN_HOLD_FRAMES = 3; // 狀態轉移與違規確認所需連續達標幀數
+export const CURL_MIN_REP_DURATION_SEC = 1.1; // 單次彎舉建議最短耗時（確保離心控制而非甩臂）
+export const CURL_COUNT_ON_PEAK_DEFAULT = false; // SDD 5.5：預設完整控制下放回伸直才計數
+
+/** 二頭肌彎舉姿勢錯誤優先級（數值越小優先順序越高）：大臂晃動 > 軀幹借力 > 彎舉高度不足 > 節奏過快 */
+export const CURL_WARNING_PRIORITY: Record<string, number> = {
+  ELBOW_SWING: 1,
+  CURL_TORSO_SWING: 2,
+  INCOMPLETE_CURL: 3,
+  FAST_TEMPO_CURL: 4,
+};
 
 // =============================================================================
-// 5. 關節點中英文對照與繁體中文警告字典
+// 5. 關節點中英文對照與繁體中文警告／改善建議字典
 // =============================================================================
 export const LANDMARK_NAMES: Record<number, { zh: string; en: string }> = {
   11: { zh: '左肩', en: 'Shoulder' },
@@ -100,41 +114,115 @@ export const WARNINGS: Record<string, WarningItem> = {
     code: 'KNEE_VALGUS',
     messageZh: '膝蓋請向外推，避免內扣',
     speechZh: '膝蓋不要內扣',
+    adviceZh: '下蹲與起身時請主動將膝蓋朝腳尖方向外推，並啟動臀中肌穩定骨盆。',
   },
   TORSO_LEAN: {
     code: 'TORSO_LEAN',
     messageZh: '挺胸打直，背部過度前傾',
     speechZh: '背部過度前傾',
+    adviceZh: '請收緊核心、視線微向前上方，保持胸口抬高（軀幹前傾控制在 45° 以內）。',
   },
   WEIGHT_FORWARD: {
     code: 'WEIGHT_FORWARD',
     messageZh: '屁股往後坐，重心放腳跟',
     speechZh: '屁股往後坐，重心放腳跟',
+    adviceZh: '下蹲時先啟動髖關節向後坐，避免膝蓋過度前推導致重心壓在腳尖。',
   },
   SHALLOW_SQUAT: {
     code: 'SHALLOW_SQUAT',
     messageZh: '下蹲深度不足，請再蹲低一點！',
     speechZh: '請再蹲低一點',
+    adviceZh: '下蹲需使膝關節彎曲至 100° 以內（大腿接近平行地面），再發力站起。',
+  },
+  FAST_TEMPO_SQUAT: {
+    code: 'FAST_TEMPO_SQUAT',
+    messageZh: '動作節奏偏快，請放慢下蹲控制',
+    speechZh: '動作太快，請放慢節奏',
+    adviceZh: '建議每次深蹲維持 1.5～3.5 秒，放慢離心下蹲能減少關節衝擊並提升訓練效果。',
   },
   LOW_VIS_SQUAT: {
     code: 'LOW_VIS_SQUAT',
     messageZh: '請調整鏡頭距離（需拍到單側肩至腳踝）',
     speechZh: '請調整鏡頭距離',
+    adviceZh: '請退後至單側肩、髖、膝、踝皆完整入鏡，並保持環境光線充足。',
   },
   ELBOW_SWING: {
     code: 'ELBOW_SWING',
     messageZh: '大臂過度晃動，請夾緊上臂勿借力！',
     speechZh: '請夾緊上臂',
+    adviceZh: '請將手肘固定貼近身體兩側（大臂擺角 ≤ 30°），僅由前臂帶動啞鈴向上彎舉。',
+  },
+  CURL_TORSO_SWING: {
+    code: 'CURL_TORSO_SWING',
+    messageZh: '上半身晃動借力，請收緊核心保持直立',
+    speechZh: '身體不要後仰借力',
+    adviceZh: '彎舉過程請避免身體後仰甩動（軀幹傾角 ≤ 20°），若過重建議調降重量。',
   },
   INCOMPLETE_CURL: {
     code: 'INCOMPLETE_CURL',
     messageZh: '彎舉高度不足，請完整收縮至頂點！',
     speechZh: '請彎舉到頂點',
+    adviceZh: '向上彎舉需使肘關節收縮至 45° 以內，在頂點短暫停頓後再慢速控制下放。',
+  },
+  FAST_TEMPO_CURL: {
+    code: 'FAST_TEMPO_CURL',
+    messageZh: '下放控制過快，請放慢離心節奏',
+    speechZh: '請放慢下放速度',
+    adviceZh: '請避免慣性甩臂或自由落體下放，單次彎舉建議維持 1.5～3.5 秒完整張力。',
   },
   LOW_VIS_CURL: {
     code: 'LOW_VIS_CURL',
     messageZh: '請調整鏡頭距離（需拍到單側上半身與手臂）',
     speechZh: '請讓上半身與手臂入鏡',
+    adviceZh: '請確保單側肩、肘、腕與髖部完整出現在畫面內（半身或坐姿即可）。',
+  },
+};
+
+// =============================================================================
+// 6. 動作開始偵測前之標準動作規格書（對應 SDD.md 第 5 節）
+// =============================================================================
+export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
+  squat: {
+    exerciseKey: 'squat',
+    nameZh: '深蹲（Squat）',
+    nameEn: 'Standard Bodyweight Squat',
+    summaryZh: '訓練下肢股四頭肌、臀大肌與核心穩定度；完整經歷「站立就位 → 下蹲達標 → 起身站直」即計為 1 次有效動作。',
+    cameraSetupZh: '建議將鏡頭架設於側面或斜側面 45°～90°，確保單側「肩、髖、膝、踝」完整入鏡（系統會自動選取較清晰的一側）。',
+    coreJointsZh: ['肩關節 (11/12)', '髖關節 (23/24)', '膝關節 (25/26)', '踝關節 (27/28)'],
+    angleSpecs: [
+      { label: '起始 / 結束站立角', target: '膝角 ≥ 160°', detail: '連續維持 3 幀確認進入 UP 預備或完成計數' },
+      { label: '有效下蹲底部角', target: '膝角 ≤ 100°', detail: '大腿接近平行地面，連續 3 幀確認進入 DOWN' },
+      { label: '軀幹前傾安全上限', target: '軀幹角 ≤ 45°', detail: '肩—髖連線相對垂直向上軸之夾角' },
+      { label: '膝蓋軌跡與重心', target: '無內扣 / 重心落腳跟', detail: '雙膝寬 ≥ 雙踝寬 85%，下蹲臀部主動後坐' },
+    ],
+    tempoSpecZh: '建議節奏 1.5～3.5 秒 / 次（下蹲 2 秒、起身 1 秒；低於 1.2 秒將提示放慢控制）',
+    commonFaults: [
+      { title: '膝蓋內扣', trigger: '雙膝水平寬度小於雙踝寬 85%', fix: '膝蓋主動朝腳尖方向外推' },
+      { title: '軀幹過度前傾', trigger: '下蹲時軀幹前傾角 > 45°', fix: '抬頭挺胸、核心收緊' },
+      { title: '重心過度前移', trigger: '膝蓋前推 > 0.4 倍小腿長且髖未下沉', fix: '臀部先向後坐、重心放腳跟' },
+      { title: '半程深蹲', trigger: '僅蹲至 100°～135° 即折返站起', fix: '再蹲低至大腿平行地面（不予計數）' },
+    ],
+  },
+  curl: {
+    exerciseKey: 'curl',
+    nameZh: '二頭肌彎舉（Bicep Curl）',
+    nameEn: 'Standing / Seated Bicep Curl',
+    summaryZh: '孤立訓練肱二頭肌；完整經歷「手臂伸直預備 → 彎舉至頂點收縮 → 控制下放回伸直」即計為 1 次有效動作（可選頂點即計數）。',
+    cameraSetupZh: '建議側面或斜側面 45°～90° 拍攝，僅需單側上半身「肩、肘、腕、髖」入鏡（不需拍到下肢，坐姿亦可測試）。',
+    coreJointsZh: ['肩關節 (11/12)', '肘關節 (13/14)', '腕關節 (15/16)', '髖關節 (23/24)'],
+    angleSpecs: [
+      { label: '起始 / 下放伸直角', target: '肘角 ≥ 155°', detail: '手臂自然垂放伸直，連續 3 幀確認進入 DOWN' },
+      { label: '頂點完整收縮角', target: '肘角 ≤ 45°', detail: '前臂向上收縮至二頭肌頂峰，連續 3 幀確認 UP' },
+      { label: '大臂穩定安全上限', target: '大臂角 ≤ 30°', detail: '同步檢核髖—肩—肘夾角與大臂相對垂直向下軸（≤ 32°）' },
+      { label: '軀幹直立安全上限', target: '軀幹角 ≤ 20°', detail: '防止上半身後仰借力甩動啞鈴' },
+    ],
+    tempoSpecZh: '建議節奏 1.5～3.5 秒 / 次（向心 1 秒、離心慢放 2 秒；低於 1.1 秒將提示放慢控制）',
+    commonFaults: [
+      { title: '大臂前後晃動', trigger: '大臂相對軀幹 > 30° 或相對垂直軸 > 32°', fix: '手肘固定夾緊身體兩側' },
+      { title: '軀幹後仰借力', trigger: '彎舉過程中軀幹傾角 > 20°', fix: '收緊核心保持身體直立，必要時降重' },
+      { title: '彎舉高度不足', trigger: '僅彎至 45°～110° 即提前下放', fix: '完整收縮至 45° 以內（不予計數）' },
+      { title: '離心失控過快', trigger: '單次動作耗時低於 1.1 秒', fix: '放慢下放速度以維持肌肉張力' },
+    ],
   },
 };
 

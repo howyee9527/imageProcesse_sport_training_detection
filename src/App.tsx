@@ -2,21 +2,23 @@
  * AI 居家健身教練 Web PWA 主應用容器（App.tsx）。
  *
  * 整合：
- * 1. 雙動作狀態機（深蹲 SquatAnalyzer / 二頭肌彎舉 BicepCurlAnalyzer）與 EMA 平滑濾波器生命週期管理
- * 2. 手機端全螢幕 App 介面（< 1024px）與電腦雙欄實驗投影儀表板（>= 1024px）RWD 無縫切換
- * 3. Web Speech API 中文語音教練自動計數與糾正播報
- * 4. 完整保留原版鍵盤快捷鍵（1, 2, P, C, G, V, S, L, R, Space）
- * 5. 一鍵匯出 CSV 實驗記錄與 PNG 骨架對比截圖下載。
+ * 1. 雙動作狀態機（深蹲 SquatAnalyzer / 二頭肌彎舉 BicepCurlAnalyzer）與 EMA 雙抖動平滑濾波
+ * 2. 動作開始偵測前標準動作規格說明（ExerciseSpecModal，同時涵蓋即時鏡頭與本地影片模式）
+ * 3. 每一下動作紀錄與即時改善建議（RepRecord，支援本地影片時間戳跳轉檢視）
+ * 4. 手機端全螢幕 App 介面（< 1024px）與電腦雙欄實驗投影儀表板（>= 1024px）RWD 無縫切換
+ * 5. Web Speech API 中文語音教練、鍵盤快捷鍵（1, 2, P, C, G, V, S, L, R, Space）、CSV 與 PNG 匯出。
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { CameraStage, type CameraStageHandle } from './components/CameraStage';
 import { DesktopDashboard } from './components/DesktopDashboard';
+import { ExerciseSpecModal } from './components/ExerciseSpecModal';
 import { MobileOverlayHUD } from './components/MobileOverlayHUD';
 import {
   CLAHE_CLIP_LIMIT_DEFAULT,
   CLAHE_TILE_GRID_SIZE,
+  CURL_COUNT_ON_PEAK_DEFAULT,
   DEFAULT_ENABLE_CLAHE,
   DEFAULT_ENABLE_GAUSSIAN,
   EMA_ALPHA,
@@ -34,6 +36,7 @@ import type {
   FacingMode,
   FrameMetrics,
   PreprocessConfig,
+  RepRecord,
   SideMode,
 } from './types/fitness';
 import { downloadSnapshotPng, exportExperimentCsv } from './utils/exporter';
@@ -48,6 +51,7 @@ const INITIAL_FEEDBACK: ExerciseFeedback = {
   stage: 'IDLE',
   primaryAngle: null,
   secondaryAngle: null,
+  extraAngle: null,
   progress: 0,
   isFormValid: true,
   warnings: [],
@@ -56,6 +60,7 @@ const INITIAL_FEEDBACK: ExerciseFeedback = {
   faultSegments: [],
   missingJoints: [],
   lowVisFrames: 0,
+  completedRep: null,
 };
 
 const INITIAL_METRICS: FrameMetrics = {
@@ -65,7 +70,9 @@ const INITIAL_METRICS: FrameMetrics = {
   preprocCoreVis: 0,
   rawCoreVis: 0,
   allVis: 0,
+  rawJitterPx: 0,
   jitterPx: 0,
+  lowConfRatioPct: 0,
 };
 
 export const App: React.FC = () => {
@@ -75,7 +82,7 @@ export const App: React.FC = () => {
   const analyzers = useMemo(
     () => ({
       squat: new SquatAnalyzer('auto'),
-      curl: new BicepCurlAnalyzer('auto'),
+      curl: new BicepCurlAnalyzer('auto', CURL_COUNT_ON_PEAK_DEFAULT),
     }),
     [],
   );
@@ -87,10 +94,19 @@ export const App: React.FC = () => {
 
   const [exerciseKey, setExerciseKey] = useState<ExerciseKey>('squat');
   const [sideMode, setSideMode] = useState<SideMode>('auto');
+  const [curlCountOnPeak, setCurlCountOnPeak] = useState<boolean>(CURL_COUNT_ON_PEAK_DEFAULT);
   const [facingMode, setFacingMode] = useState<FacingMode>('user');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
+
+  // 本地測試影片狀態
   const [uploadedVideoUrl, setUploadedVideoUrl] = useState<string | null>(null);
+  const [uploadedVideoName, setUploadedVideoName] = useState<string | null>(null);
+  const [videoPlaybackRate, setVideoPlaybackRate] = useState<number>(1);
+
+  // 動作開始偵測前標準規格說明視窗狀態（預設開啟，確保偵測前先行了解標準動作規格）
+  const [isSpecModalOpen, setIsSpecModalOpen] = useState<boolean>(true);
+  const [autoShowSpecOnSwitch, setAutoShowSpecOnSwitch] = useState<boolean>(true);
 
   const [modelStatus, setModelStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [modelMessage, setModelMessage] = useState<string>('正在載入姿態估測引擎...');
@@ -107,6 +123,7 @@ export const App: React.FC = () => {
   const [feedback, setFeedback] = useState<ExerciseFeedback>(INITIAL_FEEDBACK);
   const [metrics, setMetrics] = useState<FrameMetrics>(INITIAL_METRICS);
   const [angleHistory, setAngleHistory] = useState<AnglePoint[]>([]);
+  const [repRecords, setRepRecords] = useState<RepRecord[]>([]);
 
   // CSV 實驗記錄狀態
   const [isLogging, setIsLogging] = useState(false);
@@ -114,6 +131,7 @@ export const App: React.FC = () => {
   const isLoggingRef = useRef(false);
   isLoggingRef.current = isLogging;
   const csvRecordsRef = useRef<CsvLogRecord[]>([]);
+  const latestAdviceRef = useRef<string>('');
   const frameIndexRef = useRef(0);
   const prevRepCountRef = useRef(0);
   const uiThrottleCounterRef = useRef(0);
@@ -130,22 +148,40 @@ export const App: React.FC = () => {
     [],
   );
 
-  // 切換健身動作模式
+  const resetAllTracking = useCallback(
+    (targetAnalyzer = activeAnalyzer) => {
+      targetAnalyzer.reset();
+      smoother.reset();
+      stageRef.current?.resetMetricsCounters();
+      prevRepCountRef.current = 0;
+      latestAdviceRef.current = '';
+      setAngleHistory([]);
+      setRepRecords([]);
+      setFeedback({
+        ...INITIAL_FEEDBACK,
+        exerciseKey: targetAnalyzer.exerciseKey,
+        exerciseNameZh: targetAnalyzer.exerciseNameZh,
+      });
+    },
+    [activeAnalyzer, smoother],
+  );
+
+  // 切換健身動作模式（若開啟自動顯示規格，則先呈現新動作之標準規格說明）
   const handleSelectExercise = useCallback(
     (nextKey: ExerciseKey) => {
       speechRef.current.unlock();
       setExerciseKey((prev) => {
         if (prev === nextKey) return prev;
         const target = analyzers[nextKey];
-        target.reset();
-        smoother.reset();
-        prevRepCountRef.current = 0;
-        setAngleHistory([]);
+        resetAllTracking(target);
         speechRef.current.announceModeSwitch(target.exerciseNameZh);
+        if (autoShowSpecOnSwitch) {
+          setIsSpecModalOpen(true);
+        }
         return nextKey;
       });
     },
-    [analyzers, smoother],
+    [analyzers, autoShowSpecOnSwitch, resetAllTracking],
   );
 
   const handleChangeSideMode = useCallback(
@@ -157,12 +193,28 @@ export const App: React.FC = () => {
     [analyzers],
   );
 
+  const handleToggleCurlCountOnPeak = useCallback(() => {
+    setCurlCountOnPeak((prev) => {
+      const next = !prev;
+      analyzers.curl.setCountOnPeak(next);
+      return next;
+    });
+  }, [analyzers]);
+
   const handleReset = useCallback(() => {
-    activeAnalyzer.reset();
-    smoother.reset();
-    prevRepCountRef.current = 0;
-    setAngleHistory([]);
-  }, [activeAnalyzer, smoother]);
+    resetAllTracking(activeAnalyzer);
+  }, [activeAnalyzer, resetAllTracking]);
+
+  const handleClearRepRecords = useCallback(() => {
+    setRepRecords([]);
+    latestAdviceRef.current = '';
+  }, []);
+
+  const handleStartDetection = useCallback(() => {
+    speechRef.current.unlock();
+    setIsSpecModalOpen(false);
+    setIsPaused(false);
+  }, []);
 
   const handleToggleGaussian = useCallback(() => {
     setPreprocessConfig((prev) => ({ ...prev, enableGaussian: !prev.enableGaussian }));
@@ -212,7 +264,6 @@ export const App: React.FC = () => {
     setIsPaused((prev) => !prev);
   }, []);
 
-  // 一鍵下載骨架對比截圖 (.png)
   const handleSnapshot = useCallback(() => {
     const disp = stageRef.current?.getDisplayCanvas();
     const over = stageRef.current?.getOverlayCanvas();
@@ -222,7 +273,6 @@ export const App: React.FC = () => {
     downloadSnapshotPng(disp, over, label);
   }, [activeAnalyzer.exerciseNameZh, feedback.repCount]);
 
-  // 開始 / 停止並匯出 CSV 實驗數據
   const handleToggleLogging = useCallback(() => {
     if (!isLoggingRef.current) {
       csvRecordsRef.current = [];
@@ -237,16 +287,22 @@ export const App: React.FC = () => {
     }
   }, [exerciseKey]);
 
+  // 載入本地測試影片：同步重置紀錄，並先展示標準動作規格說明再開始影片偵測
   const handleUploadVideo = useCallback(
     (file: File) => {
       setUploadedVideoUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return URL.createObjectURL(file);
       });
+      setUploadedVideoName(file.name);
+      setVideoPlaybackRate(1);
       setIsPaused(false);
-      handleReset();
+      resetAllTracking(activeAnalyzer);
+      if (autoShowSpecOnSwitch) {
+        setIsSpecModalOpen(true);
+      }
     },
-    [handleReset],
+    [activeAnalyzer, autoShowSpecOnSwitch, resetAllTracking],
   );
 
   const handleUseLiveCamera = useCallback(() => {
@@ -254,16 +310,33 @@ export const App: React.FC = () => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
+    setUploadedVideoName(null);
     setIsPaused(false);
-    handleReset();
-  }, [handleReset]);
+    resetAllTracking(activeAnalyzer);
+  }, [activeAnalyzer, resetAllTracking]);
 
-  // 逐幀回呼：觸發中文語音播報、記錄 CSV 與節流更新 React 儀表板狀態
+  const handleRestartVideoWithReset = useCallback(() => {
+    resetAllTracking(activeAnalyzer);
+    stageRef.current?.restartVideo();
+  }, [activeAnalyzer, resetAllTracking]);
+
+  const handleSeekVideo = useCallback((timeSec: number) => {
+    stageRef.current?.seekVideo(timeSec);
+  }, []);
+
+  // 逐幀回呼：寫入動作紀錄、觸發語音、記錄 CSV 與更新儀表板
   const handleFrameResult = useCallback(
     (nextFeedback: ExerciseFeedback, nextMetrics: FrameMetrics) => {
       frameIndexRef.current += 1;
 
-      // 1. 中文語音教練計數與錯誤姿勢提醒
+      // 1. 立即寫入新完成的動作紀錄與改善建議（不節流，確保絕不漏記）
+      if (nextFeedback.completedRep) {
+        const record = nextFeedback.completedRep;
+        latestAdviceRef.current = record.adviceZh;
+        setRepRecords((prev) => [record, ...prev].slice(0, 60));
+      }
+
+      // 2. 中文語音教練計數與錯誤姿勢提醒
       if (nextFeedback.repCount > prevRepCountRef.current) {
         speechRef.current.speakRepCount(nextFeedback.repCount);
       }
@@ -274,7 +347,7 @@ export const App: React.FC = () => {
         speechRef.current.speakWarning(topWarn.code, topWarn.speechZh);
       }
 
-      // 2. 若正在錄製實驗數據，逐幀寫入記憶體陣列
+      // 3. 若正在錄製實驗數據，逐幀寫入記憶體陣列（含濾波前/後抖動與低信心幀比例）
       if (isLoggingRef.current) {
         csvRecordsRef.current.push({
           frameIdx: frameIndexRef.current,
@@ -290,17 +363,24 @@ export const App: React.FC = () => {
           rawCoreVisibility: nextMetrics.rawCoreVis,
           preprocCoreVisibility: nextMetrics.preprocCoreVis,
           allVisibility: nextMetrics.allVis,
+          rawJitterPx: nextMetrics.rawJitterPx,
           jitterPx: nextMetrics.jitterPx,
+          lowConfRatioPct: nextMetrics.lowConfRatioPct,
           primaryAngle: nextFeedback.primaryAngle,
           secondaryAngle: nextFeedback.secondaryAngle,
           isFormValid: nextFeedback.isFormValid,
           warnings: nextFeedback.warnings.map((w) => w.messageZh).join(' | '),
+          latestAdvice: latestAdviceRef.current,
         });
       }
 
-      // 3. 每 2 幀更新一次 React UI 與折線圖歷史（約 15~30Hz，維持極致流暢渲染）
+      // 4. 每 2 幀更新一次 React UI 與折線圖歷史
       uiThrottleCounterRef.current += 1;
-      if (uiThrottleCounterRef.current % 2 === 0 || nextFeedback.warnings.length > 0) {
+      if (
+        uiThrottleCounterRef.current % 2 === 0 ||
+        nextFeedback.warnings.length > 0 ||
+        Boolean(nextFeedback.completedRep)
+      ) {
         setFeedback(nextFeedback);
         setMetrics(nextMetrics);
         if (isLoggingRef.current) {
@@ -335,7 +415,11 @@ export const App: React.FC = () => {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        handleTogglePause();
+        if (isSpecModalOpen) {
+          handleStartDetection();
+        } else {
+          handleTogglePause();
+        }
         return;
       }
 
@@ -379,12 +463,14 @@ export const App: React.FC = () => {
     handleReset,
     handleSelectExercise,
     handleSnapshot,
+    handleStartDetection,
     handleToggleAllPreprocess,
     handleToggleClahe,
     handleToggleGaussian,
     handleToggleLogging,
     handleTogglePause,
     handleToggleSplitView,
+    isSpecModalOpen,
   ]);
 
   return (
@@ -392,7 +478,26 @@ export const App: React.FC = () => {
       onClick={() => speechRef.current.unlock()}
       className="flex h-dvh w-screen overflow-hidden bg-[#090d16] text-slate-100"
     >
-      {/* 左側（電腦雙欄）或 全螢幕（手機端）：即時相機骨架與前處理對比舞台 */}
+      {/* 動作開始偵測前標準動作規格說明視窗 */}
+      <ExerciseSpecModal
+        exerciseKey={exerciseKey}
+        isOpen={isSpecModalOpen}
+        isVideoMode={Boolean(uploadedVideoUrl)}
+        videoFileName={uploadedVideoName}
+        autoShowOnSwitch={autoShowSpecOnSwitch}
+        onSelectExercise={(k) => {
+          if (k !== exerciseKey) {
+            const target = analyzers[k];
+            resetAllTracking(target);
+            setExerciseKey(k);
+          }
+        }}
+        onToggleAutoShow={setAutoShowSpecOnSwitch}
+        onStartDetection={handleStartDetection}
+        onClose={handleStartDetection}
+      />
+
+      {/* 左側（電腦雙欄）或 全螢幕（手機端）：即時相機 / 本地影片舞台 */}
       <section className="relative flex flex-1 flex-col overflow-hidden">
         <CameraStage
           ref={stageRef}
@@ -401,7 +506,13 @@ export const App: React.FC = () => {
           preprocessConfig={preprocessConfig}
           facingMode={facingMode}
           isPaused={isPaused}
+          isDetectionActive={!isSpecModalOpen}
           uploadedVideoUrl={uploadedVideoUrl}
+          uploadedVideoName={uploadedVideoName}
+          videoPlaybackRate={videoPlaybackRate}
+          onChangePlaybackRate={setVideoPlaybackRate}
+          onTogglePause={handleTogglePause}
+          onRestartVideoWithReset={handleRestartVideoWithReset}
           onSplitRatioChange={handleSplitRatioChange}
           onFrameResult={handleFrameResult}
           onModelStatusChange={handleModelStatusChange}
@@ -409,7 +520,7 @@ export const App: React.FC = () => {
 
         {/* 模型載入中輕量提示膠囊 */}
         {modelStatus !== 'ready' && (
-          <div className="pointer-events-none absolute bottom-28 left-1/2 z-30 -translate-x-1/2 lg:bottom-6">
+          <div className="pointer-events-none absolute bottom-28 left-1/2 z-30 -translate-x-1/2 lg:bottom-16">
             <div
               className={`flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-lg backdrop-blur-md ${
                 modelStatus === 'error'
@@ -428,11 +539,16 @@ export const App: React.FC = () => {
           exerciseKey={exerciseKey}
           feedback={feedback}
           metrics={metrics}
+          repRecords={repRecords}
           preprocessConfig={preprocessConfig}
           voiceEnabled={voiceEnabled}
           isLogging={isLogging}
           loggedCount={loggedCount}
+          hasUploadedVideo={Boolean(uploadedVideoUrl)}
           onSelectExercise={handleSelectExercise}
+          onOpenSpecModal={() => setIsSpecModalOpen(true)}
+          onUploadVideo={handleUploadVideo}
+          onUseLiveCamera={handleUseLiveCamera}
           onToggleCameraFacing={handleToggleCameraFacing}
           onToggleVoice={handleToggleVoice}
           onToggleAllPreprocess={handleToggleAllPreprocess}
@@ -445,21 +561,23 @@ export const App: React.FC = () => {
         {/* 電腦端（>= 1024px）底部快捷鍵提示狀態列 */}
         <div className="hidden items-center justify-between border-t border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] text-slate-400 lg:flex">
           <span>
-            快捷鍵：[1] 深蹲 · [2] 彎舉 · [P] 前處理總開關 · [G] 高斯降噪 · [C] CLAHE · [V] 分割對比 · [Space] 暫停 · [S] 截圖 · [L] CSV · [R] 重置
+            快捷鍵：[1] 深蹲 · [2] 彎舉 · [P] 前處理 · [G] 高斯 · [C] CLAHE · [V] 分割對比 · [Space] 暫停 · [S] 截圖 · [L] CSV · [R] 重置
           </span>
           <span className="font-mono text-slate-500">
-            推論耗時 {metrics.inferenceMs.toFixed(1)} ms · 抖動 {metrics.jitterPx.toFixed(2)} px
+            推論 {metrics.inferenceMs.toFixed(1)} ms · 低信心 {metrics.lowConfRatioPct.toFixed(1)}% · 抖動 {metrics.jitterPx.toFixed(2)} px
           </span>
         </div>
       </section>
 
-      {/* 右側（>= 1024px 電腦投影演示雙欄模式）：即時角度圖表與實驗控制儀表板 */}
+      {/* 右側（>= 1024px 電腦投影演示雙欄模式）：儀表板、動作紀錄與改善建議 */}
       <DesktopDashboard
         exerciseKey={exerciseKey}
         sideMode={sideMode}
+        curlCountOnPeak={curlCountOnPeak}
         feedback={feedback}
         metrics={metrics}
         angleHistory={angleHistory}
+        repRecords={repRecords}
         preprocessConfig={preprocessConfig}
         voiceEnabled={voiceEnabled}
         isPaused={isPaused}
@@ -468,6 +586,10 @@ export const App: React.FC = () => {
         hasUploadedVideo={Boolean(uploadedVideoUrl)}
         onSelectExercise={handleSelectExercise}
         onChangeSideMode={handleChangeSideMode}
+        onToggleCurlCountOnPeak={handleToggleCurlCountOnPeak}
+        onOpenSpecModal={() => setIsSpecModalOpen(true)}
+        onClearRepRecords={handleClearRepRecords}
+        onSeekVideo={handleSeekVideo}
         onToggleGaussian={handleToggleGaussian}
         onToggleClahe={handleToggleClahe}
         onToggleAllPreprocess={handleToggleAllPreprocess}

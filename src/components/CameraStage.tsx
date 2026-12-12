@@ -2,18 +2,27 @@
  * 相機與雙層 Canvas 渲染舞台元件（CameraStage）。
  *
  * 負責：
- * 1. 管理 WebRTC 相機串流（支援前/後鏡頭 facingMode: 'user' | 'environment' 切換）或本地測試影片播放。
- * 2. 逐幀 requestAnimationFrame 管線：
- *    - 擷取影格（前置自拍鏡頭自動水平鏡像，讓使用者左右體感一致）
+ * 1. 管理 WebRTC 相機串流（支援前/後鏡頭切換）與本地測試影片播放（含進度條、倍速、跳轉與重播控制）。
+ * 2. 支援「動作開始偵測前標準規格說明」啟動閘（isDetectionActive）：規格視窗開啟期間暫停影片與計數。
+ * 3. 逐幀 requestAnimationFrame 管線：
+ *    - 擷取影格（前置自拍鏡頭自動水平鏡像）
  *    - 手刻 5x5 高斯濾波 + YUV-Y 通道 8x8 CLAHE 影像前處理
- *    - Before / After 左右滑動分割對比畫面合成（支援滑鼠與手機觸控即時拖曳分割線）
- *    - MediaPipe Pose 骨架推論 + 定時 Raw 原始影像對照推論（量化前處理提升之關節可見度）
- *    - EMA 平滑濾波 + 動作狀態機判定 + 頂層 Canvas 骨架與違規紅線 HUD 渲染。
+ *    - Before / After 左右滑動分割對比畫面合成
+ *    - MediaPipe Pose 骨架推論 + 定時 Raw 原始影像對照推論
+ *    - EMA 濾波（同步計算濾波前/後抖動度與低信心幀比例）+ 動作狀態機判定（含本地影片時間戳）。
  */
 
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { MoveHorizontal, AlertTriangle } from 'lucide-react';
 import {
+  AlertTriangle,
+  Film,
+  MoveHorizontal,
+  Pause,
+  Play,
+  RotateCcw,
+} from 'lucide-react';
+import {
+  LOW_CONFIDENCE_THRESHOLD,
   MAX_MISSING_FRAMES,
   MIN_LANDMARK_VISIBILITY,
   POSE_SKELETON_CONNECTIONS,
@@ -34,6 +43,9 @@ import { CanvasImagePreprocessor } from '../utils/preprocessing';
 export interface CameraStageHandle {
   getDisplayCanvas: () => HTMLCanvasElement | null;
   getOverlayCanvas: () => HTMLCanvasElement | null;
+  seekVideo: (timeSec: number) => void;
+  restartVideo: () => void;
+  resetMetricsCounters: () => void;
 }
 
 interface CameraStageProps {
@@ -42,10 +54,23 @@ interface CameraStageProps {
   preprocessConfig: PreprocessConfig;
   facingMode: FacingMode;
   isPaused: boolean;
+  isDetectionActive: boolean;
   uploadedVideoUrl: string | null;
+  uploadedVideoName: string | null;
+  videoPlaybackRate: number;
+  onChangePlaybackRate: (rate: number) => void;
+  onTogglePause: () => void;
+  onRestartVideoWithReset: () => void;
   onSplitRatioChange: (ratio: number) => void;
   onFrameResult: (feedback: ExerciseFeedback, metrics: FrameMetrics) => void;
   onModelStatusChange: (status: 'loading' | 'ready' | 'error', message?: string) => void;
+}
+
+function formatSec(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>(
@@ -56,7 +81,13 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       preprocessConfig,
       facingMode,
       isPaused,
+      isDetectionActive,
       uploadedVideoUrl,
+      uploadedVideoName,
+      videoPlaybackRate,
+      onChangePlaybackRate,
+      onTogglePause,
+      onRestartVideoWithReset,
       onSplitRatioChange,
       onFrameResult,
       onModelStatusChange,
@@ -68,7 +99,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
     const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
 
-    // 離屏處理專用 Canvas（原始影格擷取與前處理推論來源）
     const rawOffscreenRef = useRef<HTMLCanvasElement | null>(null);
     const procOffscreenRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -77,8 +107,9 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
 
     const [cameraError, setCameraError] = useState<string | null>(null);
     const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+    const [videoTime, setVideoTime] = useState(0);
+    const [videoDuration, setVideoDuration] = useState(0);
 
-    // 使用 ref 讓 rAF 迴圈隨時讀取最新設定而不需頻繁重啟攝影機
     const configRef = useRef(preprocessConfig);
     configRef.current = preprocessConfig;
     const analyzerRef = useRef(analyzer);
@@ -87,6 +118,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
     smootherRef.current = smoother;
     const isPausedRef = useRef(isPaused);
     isPausedRef.current = isPaused;
+    const isDetectionActiveRef = useRef(isDetectionActive);
+    isDetectionActiveRef.current = isDetectionActive;
     const facingModeRef = useRef(facingMode);
     facingModeRef.current = facingMode;
     const uploadedUrlRef = useRef(uploadedVideoUrl);
@@ -99,9 +132,39 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
     const lastSmoothedRef = useRef<LandmarksMap | null>(null);
     const lastRawVisRef = useRef<number>(0);
 
+    // SDD 4.4 低信心幀比例（coreVis < 0.6）統計計數器
+    const totalEvalFramesRef = useRef<number>(0);
+    const lowConfFramesRef = useRef<number>(0);
+
+    const resetMetricsCounters = useCallback(() => {
+      totalEvalFramesRef.current = 0;
+      lowConfFramesRef.current = 0;
+      lastFeedbackRef.current = null;
+      lastSmoothedRef.current = null;
+    }, []);
+
     useImperativeHandle(ref, () => ({
       getDisplayCanvas: () => displayCanvasRef.current,
       getOverlayCanvas: () => overlayCanvasRef.current,
+      seekVideo: (timeSec: number) => {
+        const video = videoRef.current;
+        if (!video || !uploadedUrlRef.current) return;
+        const clamped = Math.max(0, Math.min(video.duration || timeSec, timeSec));
+        video.currentTime = clamped;
+        setVideoTime(clamped);
+        cachedRawImageDataRef.current = null;
+      },
+      restartVideo: () => {
+        const video = videoRef.current;
+        if (!video || !uploadedUrlRef.current) return;
+        video.currentTime = 0;
+        setVideoTime(0);
+        cachedRawImageDataRef.current = null;
+        if (isDetectionActiveRef.current && !isPausedRef.current) {
+          void video.play().catch(() => {});
+        }
+      },
+      resetMetricsCounters,
     }));
 
     // 1. 初始化 MediaPipe PoseLandmarker
@@ -127,7 +190,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       };
     }, [onModelStatusChange]);
 
-    // 2. 管理相機串流（支援前/後鏡頭切換）或上傳之測試影片
+    // 2. 管理相機串流或上傳之本地測試影片
     useEffect(() => {
       const video = videoRef.current;
       if (!video) return;
@@ -136,9 +199,10 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       let cancelled = false;
       setCameraError(null);
       cachedRawImageDataRef.current = null;
+      setVideoTime(0);
+      setVideoDuration(0);
 
       const setupSource = async () => {
-        // 先停止既有串流
         if (video.srcObject instanceof MediaStream) {
           video.srcObject.getTracks().forEach((t) => t.stop());
           video.srcObject = null;
@@ -149,10 +213,15 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           video.loop = true;
           video.muted = true;
           video.playsInline = true;
-          try {
-            await video.play();
-          } catch {
-            // 等待使用者互動播放
+          video.playbackRate = videoPlaybackRate;
+          if (isDetectionActiveRef.current && !isPausedRef.current) {
+            try {
+              await video.play();
+            } catch {
+              // 等待使用者互動播放
+            }
+          } else {
+            video.pause();
           }
           return;
         }
@@ -199,18 +268,19 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           activeStream.getTracks().forEach((t) => t.stop());
         }
       };
-    }, [facingMode, uploadedVideoUrl]);
+    }, [facingMode, uploadedVideoUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // 同步暫停 / 播放本地測試影片
+    // 同步本地測試影片之播放/暫停狀態（規格視窗開啟時自動暫停影片，開始偵測後自動播放）
     useEffect(() => {
       const video = videoRef.current;
       if (!video || !uploadedVideoUrl) return;
-      if (isPaused) {
+      video.playbackRate = videoPlaybackRate;
+      if (isPaused || !isDetectionActive) {
         video.pause();
       } else {
         void video.play().catch(() => {});
       }
-    }, [isPaused, uploadedVideoUrl]);
+    }, [isPaused, isDetectionActive, uploadedVideoUrl, videoPlaybackRate]);
 
     // 3. 繪製頂層骨架、核心關節點、違規紅色肢段、即時夾角與角落視覺 Debug 標籤
     const drawOverlayHUD = useCallback(
@@ -224,7 +294,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       ) => {
         ctx.clearRect(0, 0, width, height);
 
-        // 若開啟 Before/After 分割視圖，於 Canvas 上繪製分隔線與左右對照角標（確保 PNG 截圖亦完整保留）
         if (cfg.splitView) {
           const splitX = Math.round(width * cfg.splitRatio);
           ctx.save();
@@ -235,7 +304,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           ctx.lineTo(splitX, height);
           ctx.stroke();
 
-          // 左半 Before (RAW) 標籤與右半 After (前處理) 標籤
           ctx.font = '600 11px system-ui, "Microsoft JhengHei", sans-serif';
           const leftBadge = '原始畫面 RAW';
           const rightBadge = `前處理 (${CanvasImagePreprocessor.describeMode(cfg)})`;
@@ -269,7 +337,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           }
           const coreSet = new Set<number>(feedback.coreLandmarkIds);
 
-          // 繪製骨架連線
           for (const [a, b] of POSE_SKELETON_CONNECTIONS) {
             const ptA = landmarks[a];
             const ptB = landmarks[b];
@@ -302,7 +369,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             ctx.stroke();
           }
 
-          // 繪製關節圓點（忽略臉部 0~10 點以保持畫面清爽）
           for (const key of Object.keys(landmarks)) {
             const idx = Number(key);
             if (idx < 11) continue;
@@ -321,7 +387,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             }
           }
 
-          // 於主運動關節頂點旁標示即時夾角度數（深蹲標於膝蓋 core[2]，彎舉標於手肘 core[1]）
           if (feedback.primaryAngle !== null && feedback.coreLandmarkIds.length >= 3) {
             const vertexId =
               feedback.exerciseKey === 'squat'
@@ -347,13 +412,16 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           }
         }
 
-        // 左下角落繪製「側別（Side: L/R）與缺失關節信心度」精簡視覺 Debug 膠囊
         const sideLabel = feedback.activeSide === 'left' ? 'Side: L（左側）' : 'Side: R（右側）';
         let debugText = `${sideLabel} | 必要關節正常`;
         let badgeStroke = 'rgba(52, 211, 153, 0.55)';
         let badgeTextColor = '#6ee7b7';
 
-        if (feedback.missingJoints.length > 0) {
+        if (!isDetectionActiveRef.current) {
+          debugText = `${sideLabel} | 等待確認標準動作規格後開始偵測`;
+          badgeStroke = 'rgba(34, 211, 238, 0.65)';
+          badgeTextColor = '#67e8f9';
+        } else if (feedback.missingJoints.length > 0) {
           const shown = feedback.missingJoints
             .slice(0, 2)
             .map((m) => `${m.nameZh}/${m.nameEn} (${m.visibility.toFixed(2)})`)
@@ -421,7 +489,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           return;
         }
 
-        // 計算等比例處理尺寸（標準寬度 640px）
         const aspect = video.videoHeight / video.videoWidth;
         const targetW = PROCESS_TARGET_WIDTH;
         const targetH = Math.max(180, Math.round(targetW * aspect));
@@ -439,10 +506,11 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         const overCtx = overlayCanvas.getContext('2d');
         if (!rawCtx || !procCtx || !dispCtx || !overCtx) return;
 
-        // A. 擷取原始影格（暫停時重用快取之原始幀，方便在同一幀切換 CLAHE/高斯觀察差異）
-        if (!isPausedRef.current || !cachedRawImageDataRef.current) {
+        const isActiveRunning = !isPausedRef.current && isDetectionActiveRef.current;
+
+        // A. 擷取原始影格
+        if (isActiveRunning || !cachedRawImageDataRef.current) {
           rawCtx.save();
-          // 使用前置鏡頭即時自拍時自動水平鏡像，讓畫面與鏡子方向一致
           const shouldMirror = !uploadedUrlRef.current && facingModeRef.current === 'user';
           if (shouldMirror) {
             rawCtx.translate(targetW, 0);
@@ -456,6 +524,13 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           rawCtx.putImageData(cachedRawImageDataRef.current, 0, 0);
         }
 
+        if (uploadedUrlRef.current && localFrameCounter % 5 === 0) {
+          setVideoTime(video.currentTime || 0);
+          if (Number.isFinite(video.duration)) {
+            setVideoDuration(video.duration);
+          }
+        }
+
         const rawImageData = cachedRawImageDataRef.current;
         const cfg = configRef.current;
 
@@ -466,7 +541,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         );
         procCtx.putImageData(processed, 0, 0);
 
-        // C. 合成底層顯示畫面（一般前處理畫面 或 Before/After 分割視圖）
+        // C. 合成底層顯示畫面
         if (cfg.splitView) {
           const splitImg = preprocessorRef.current.composeSplitView(
             rawImageData,
@@ -483,22 +558,24 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         let preprocCoreVis = 0;
         let allVis = 0;
         let jitterPx = 0;
+        let rawJitterPx = 0;
         let feedback = lastFeedbackRef.current;
         let smoothed = lastSmoothedRef.current;
 
-        if (!isPausedRef.current && estimatorRef.current.isReady) {
+        if (isActiveRunning && estimatorRef.current.isReady) {
           const infRes = estimatorRef.current.inferVideoFrame(procOffscreen);
           inferenceMs = infRes.inferenceMs;
 
           const emaRes = smootherRef.current.update(infRes.landmarks);
           smoothed = emaRes.smoothed;
           jitterPx = emaRes.jitterPx;
+          rawJitterPx = emaRes.rawJitterPx;
           lastSmoothedRef.current = smoothed;
 
-          feedback = analyzerRef.current.update(smoothed);
+          const videoTimeSec = uploadedUrlRef.current ? video.currentTime : null;
+          feedback = analyzerRef.current.update(smoothed, videoTimeSec);
           lastFeedbackRef.current = feedback;
 
-          // 計算前處理後核心與全身可見度
           if (infRes.landmarks) {
             const vals = Object.values(infRes.landmarks).map((p) => p.visibility);
             allVis = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
@@ -508,7 +585,11 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             );
           }
 
-          // 每 5 幀抽樣一次原始畫面（Raw）之核心關節平均可見度，供實驗面板與 CSV 對比且不拖慢主幀率
+          totalEvalFramesRef.current += 1;
+          if (preprocCoreVis < LOW_CONFIDENCE_THRESHOLD) {
+            lowConfFramesRef.current += 1;
+          }
+
           if (!cfg.enableGaussian && !cfg.enableClahe) {
             lastRawVisRef.current = preprocCoreVis;
           } else if (localFrameCounter % 5 === 1) {
@@ -520,9 +601,14 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             }
           }
         } else if (!feedback) {
-          feedback = analyzerRef.current.update(null);
+          feedback = analyzerRef.current.update(null, null);
           lastFeedbackRef.current = feedback;
         }
+
+        const lowConfRatioPct =
+          totalEvalFramesRef.current > 0
+            ? (lowConfFramesRef.current / totalEvalFramesRef.current) * 100
+            : 0;
 
         // E. 計算滑動視窗即時 FPS
         const now = performance.now();
@@ -536,10 +622,10 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           fpsWindow.length > 0 ? fpsWindow.reduce((a, b) => a + b, 0) / fpsWindow.length : 0;
         const fps = avgDt > 0 ? 1 / avgDt : 0;
 
-        // F. 繪製頂層骨架 HUD 並回傳單幀結果給外層 UI
+        // F. 繪製頂層骨架 HUD 並回傳單幀結果
         drawOverlayHUD(overCtx, targetW, targetH, smoothed, feedback, cfg);
 
-        if (!isPausedRef.current) {
+        if (isActiveRunning) {
           onFrameResultRef.current(feedback, {
             fps,
             preprocessMs,
@@ -547,7 +633,9 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             preprocCoreVis,
             rawCoreVis: lastRawVisRef.current,
             allVis,
+            rawJitterPx,
             jitterPx,
+            lowConfRatioPct,
           });
         }
       };
@@ -556,7 +644,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       return () => cancelAnimationFrame(rafId);
     }, [drawOverlayHUD]);
 
-    // 5. Before / After 左右分割滑桿互動拖曳處理（同時支援滑鼠與觸控）
+    // 5. Before / After 左右分割滑桿互動拖曳處理
     const updateSplitFromClientX = useCallback(
       (clientX: number) => {
         const el = containerRef.current;
@@ -586,16 +674,20 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         ref={containerRef}
         className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-950 select-none"
       >
-        {/* 隱藏之原始 video 擷取來源 */}
-        <video ref={videoRef} className="hidden" playsInline muted />
-
-        {/* 底層：前處理 / Before-After 分割影像 Canvas */}
-        <canvas
-          ref={displayCanvasRef}
-          className="h-full w-full object-contain"
+        <video
+          ref={videoRef}
+          className="hidden"
+          playsInline
+          muted
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget;
+            if (Number.isFinite(v.duration)) {
+              setVideoDuration(v.duration);
+            }
+          }}
         />
 
-        {/* 頂層：骨架、違規紅線與即時角度 HUD Canvas */}
+        <canvas ref={displayCanvasRef} className="h-full w-full object-contain" />
         <canvas
           ref={overlayCanvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full object-contain"
@@ -619,12 +711,83 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           </div>
         )}
 
-        {/* 姿勢違規或超時低可見度浮動警示橫幅（依優先級顯示最關鍵的一條提示） */}
-        {lastFeedbackRef.current && lastFeedbackRef.current.warnings.length > 0 && (
+        {/* 姿勢違規或超時低可見度浮動警示橫幅 */}
+        {isDetectionActive && lastFeedbackRef.current && lastFeedbackRef.current.warnings.length > 0 && (
           <div className="pointer-events-none absolute top-14 left-1/2 z-20 w-[92%] max-w-lg -translate-x-1/2">
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-red-500/80 bg-red-950/85 px-4 py-2.5 text-center text-sm font-bold text-red-100 shadow-xl backdrop-blur-md">
               <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
               <span>{lastFeedbackRef.current.warnings[0].messageZh}</span>
+            </div>
+          </div>
+        )}
+
+        {/* 本地影片播放進度與倍速控制列 */}
+        {uploadedVideoUrl && (
+          <div className="absolute right-3 bottom-36 left-3 z-20 rounded-2xl border border-slate-700/80 bg-slate-950/85 px-3 py-2 backdrop-blur-md lg:bottom-3">
+            <div className="flex items-center gap-2.5 text-xs">
+              <button
+                type="button"
+                onClick={onTogglePause}
+                title={isPaused ? '繼續播放' : '暫停'}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cyan-400 text-slate-950"
+              >
+                {isPaused ? <Play className="h-3.5 w-3.5 fill-current" /> : <Pause className="h-3.5 w-3.5" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={onRestartVideoWithReset}
+                title="從頭重播並重置動作紀錄"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-400/60"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="flex items-center gap-1 truncate text-amber-300">
+                    <Film className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{uploadedVideoName || '本地測試影片'}</span>
+                  </span>
+                  <span className="shrink-0 font-mono text-slate-300">
+                    {formatSec(videoTime)} / {formatSec(videoDuration)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={videoDuration || 1}
+                  step={0.1}
+                  value={Math.min(videoTime, videoDuration || 1)}
+                  onChange={(e) => {
+                    const nextT = Number(e.target.value);
+                    const v = videoRef.current;
+                    if (v) {
+                      v.currentTime = nextT;
+                      setVideoTime(nextT);
+                      cachedRawImageDataRef.current = null;
+                    }
+                  }}
+                  className="h-1.5 w-full cursor-pointer accent-cyan-400"
+                />
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                {[0.5, 1, 1.5].map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => onChangePlaybackRate(rate)}
+                    className={`rounded-md px-1.5 py-1 font-mono text-[10px] font-bold transition ${
+                      videoPlaybackRate === rate
+                        ? 'bg-cyan-400/25 text-cyan-200 ring-1 ring-cyan-400/60'
+                        : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}

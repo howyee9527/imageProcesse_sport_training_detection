@@ -1,7 +1,6 @@
 /**
  * 健身動作分析器抽象基底類別（BaseExercise）。
  *
- * 1:1 移植原 Python 版本重構後之核心防呆與自適應邏輯：
  * 1. 單側自適應偵測（Left / Right Auto-Select）：
  *    分別計算左右兩側必要關節的平均 Visibility 與最低 Visibility；
  *    當其中一側完整入鏡（最低 >= 0.5）而另一側被遮擋時，零遲滯立即切換至有效側。
@@ -9,6 +8,7 @@
  * 3. 15 幀連續掉幀防抖寬限緩衝（Grace Period）：
  *    連續掉幀 <= 15 幀時沿用上一幀有效角度與進度、不中斷計數、不跳出大紅警告；
  *    連續超過 15 幀才重置半程狀態回 IDLE（保留累計次數）並顯示調整鏡頭警告與具體缺失部位。
+ * 4. 動作紀錄建立工具（RepRecord）：自動格式化時間戳並整合動作期間錯誤碼與改善建議。
  */
 
 import {
@@ -17,6 +17,7 @@ import {
   MIN_LANDMARK_VISIBILITY,
   SIDE_SWITCH_HYSTERESIS,
   TRANSIENT_WARNING_DURATION_MS,
+  WARNINGS,
 } from '../config/constants';
 import type {
   ActiveSide,
@@ -25,6 +26,8 @@ import type {
   ExerciseStage,
   LandmarksMap,
   MissingJointInfo,
+  RepQuality,
+  RepRecord,
   SideMode,
   WarningItem,
 } from '../types/fitness';
@@ -42,10 +45,12 @@ export abstract class BaseExercise {
   protected lowVisFrames = 0;
 
   private transientWarnings = new Map<string, { item: WarningItem; expireAt: number }>();
+  private repRecordSeq = 0;
 
   // 寬限緩衝期（1 ~ 15 幀）沿用之上一次有效偵測快取，防止單幀反光或模糊造成畫面閃爍
   private lastValidPrimaryAngle: number | null = null;
   private lastValidSecondaryAngle: number | null = null;
+  private lastValidExtraAngle: number | null = null;
   private lastValidProgress = 0;
   private lastValidIsFormValid = true;
   private lastValidFaultSegments: Array<[number, number]> = [];
@@ -56,7 +61,10 @@ export abstract class BaseExercise {
     this.sideInitialized = sideMode !== 'auto';
   }
 
-  public abstract update(landmarks: LandmarksMap | null): ExerciseFeedback;
+  public abstract update(
+    landmarks: LandmarksMap | null,
+    videoTimeSec?: number | null,
+  ): ExerciseFeedback;
 
   public setSideMode(mode: SideMode): void {
     this.sideMode = mode;
@@ -82,9 +90,49 @@ export abstract class BaseExercise {
   protected clearLastValidCache(): void {
     this.lastValidPrimaryAngle = null;
     this.lastValidSecondaryAngle = null;
+    this.lastValidExtraAngle = null;
     this.lastValidProgress = 0;
     this.lastValidIsFormValid = true;
     this.lastValidFaultSegments = [];
+  }
+
+  protected createRepRecord(params: {
+    repNumber: number | null;
+    isCompleted: boolean;
+    activeSide: ActiveSide;
+    videoTimeSec: number | null;
+    durationSec: number;
+    peakPrimaryAngle: number;
+    maxSecondaryAngle: number;
+    quality: RepQuality;
+    issueCodes: string[];
+    adviceZh: string;
+  }): RepRecord {
+    this.repRecordSeq += 1;
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const timestamp = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+    return {
+      id: `${this.exerciseKey}_${Date.now()}_${this.repRecordSeq}`,
+      repNumber: params.repNumber,
+      isCompleted: params.isCompleted,
+      exerciseKey: this.exerciseKey,
+      exerciseNameZh: this.exerciseNameZh,
+      activeSide: params.activeSide,
+      timestamp,
+      videoTimeSec: params.videoTimeSec,
+      durationSec: Math.max(0.1, Number(params.durationSec.toFixed(2))),
+      peakPrimaryAngle: Number(params.peakPrimaryAngle.toFixed(1)),
+      maxSecondaryAngle: Number(params.maxSecondaryAngle.toFixed(1)),
+      quality: params.quality,
+      issueCodes: params.issueCodes,
+      adviceZh: params.adviceZh,
+    };
+  }
+
+  protected static getPrimaryAdviceForIssue(code: string): string {
+    return WARNINGS[code]?.adviceZh ?? '請保持核心穩定並控制動作節奏。';
   }
 
   protected selectActiveSide(
@@ -108,22 +156,18 @@ export abstract class BaseExercise {
     const rightValid = BaseExercise.minVisibility(landmarks, rightIds) >= minVisibility;
 
     if (leftValid && !rightValid) {
-      // 僅左側達標（右側被遮擋或出框），無遲滯立即切至左側
       this.activeSide = 'left';
       this.sideInitialized = true;
     } else if (rightValid && !leftValid) {
-      // 僅右側達標（左側被遮擋或出框），無遲滯立即切至右側
       this.activeSide = 'right';
       this.sideInitialized = true;
     } else if (!leftValid && !rightValid) {
-      // 兩側皆未達標時，取平均可見度較高側，方便 Debug 指出最接近達標側還缺哪個部位
       this.activeSide = rightMean > leftMean ? 'right' : 'left';
       this.sideInitialized = true;
     } else if (!this.sideInitialized) {
       this.activeSide = rightMean > leftMean ? 'right' : 'left';
       this.sideInitialized = true;
     } else {
-      // 兩側皆達標：另一側平均分數高出微小遲滯門檻（0.05）即切換，防止正面微幅跳動
       if (this.activeSide === 'left' && rightMean - leftMean > SIDE_SWITCH_HYSTERESIS) {
         this.activeSide = 'right';
       } else if (this.activeSide === 'right' && leftMean - rightMean > SIDE_SWITCH_HYSTERESIS) {
@@ -203,6 +247,7 @@ export abstract class BaseExercise {
     this.lowVisFrames = 0;
     this.lastValidPrimaryAngle = feedback.primaryAngle;
     this.lastValidSecondaryAngle = feedback.secondaryAngle;
+    this.lastValidExtraAngle = feedback.extraAngle ?? null;
     this.lastValidProgress = feedback.progress;
     this.lastValidIsFormValid = feedback.isFormValid;
     this.lastValidFaultSegments = [...feedback.faultSegments];
@@ -228,6 +273,7 @@ export abstract class BaseExercise {
         stage: this.stage,
         primaryAngle: this.lastValidPrimaryAngle,
         secondaryAngle: this.lastValidSecondaryAngle,
+        extraAngle: this.lastValidExtraAngle,
         progress: this.lastValidProgress,
         isFormValid: isValid,
         warnings: activeTransients,
@@ -236,10 +282,10 @@ export abstract class BaseExercise {
         faultSegments: [...this.lastValidFaultSegments],
         missingJoints,
         lowVisFrames: this.lowVisFrames,
+        completedRep: null,
       };
     }
 
-    // 連續掉幀超過 15 幀門檻：重置半程狀態回 IDLE（保留累計次數）並顯示調整鏡頭警告
     resetPhaseCallback();
     this.clearLastValidCache();
 
@@ -250,6 +296,7 @@ export abstract class BaseExercise {
       stage: this.stage,
       primaryAngle: null,
       secondaryAngle: null,
+      extraAngle: null,
       progress: 0,
       isFormValid: false,
       warnings: [lowVisWarning],
@@ -258,6 +305,7 @@ export abstract class BaseExercise {
       faultSegments: [],
       missingJoints,
       lowVisFrames: this.lowVisFrames,
+      completedRep: null,
     };
   }
 

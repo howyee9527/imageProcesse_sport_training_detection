@@ -1,18 +1,20 @@
 /**
  * 電腦演示端（寬螢幕 >= 1024px）右側專業實驗與教練儀表板（DesktopDashboard）。
  *
- * 專為期末專題上台投影 Demo 設計：
- * - 大字體動作次數、狀態機階段、主/輔關節角度與進度條
+ * 專為期末專題上台投影 Demo 與本地影片對照實驗設計：
+ * - 大字體動作次數、狀態機階段、主/輔關節角度與進度條（含彎舉「頂點計數/完整下放計數」切換）
+ * - 「標準動作規格」一鍵查閱按鈕
+ * - 動作紀錄與即時改善建議面板（支援點擊本地影片秒數跳轉檢視）
  * - 即時關節角度軌跡折線圖（AngleTrendChart）
- * - 傳統影像前處理消融實驗控制區（高斯濾波、YUV-CLAHE、Clip Limit 調整、Before/After 分割滑桿）
- * - 原始畫面（Raw） vs 前處理畫面（Preprocessed）之核心關節平均可見度即時對比條
- * - 支援載入本地 .mp4 測試影片循環播放、一鍵下載 .png 骨架對比截圖、錄製並匯出 .csv 實驗數據。
+ * - 傳統影像前處理消融實驗控制區（含 SDD 4.4 低信心幀比例與 EMA 濾波前後抖動對比）
+ * - 支援載入本地 .mp4 測試影片、一鍵下載 .png 骨架對比截圖、錄製並匯出 .csv 實驗數據。
  */
 
 import React, { useRef } from 'react';
 import {
   Activity,
   AlertTriangle,
+  BookOpen,
   Camera,
   CheckCircle2,
   FileSpreadsheet,
@@ -33,16 +35,20 @@ import type {
   ExerciseKey,
   FrameMetrics,
   PreprocessConfig,
+  RepRecord,
   SideMode,
 } from '../types/fitness';
 import { AngleTrendChart } from './AngleTrendChart';
+import { RepHistoryPanel } from './RepHistoryPanel';
 
 interface DesktopDashboardProps {
   exerciseKey: ExerciseKey;
   sideMode: SideMode;
+  curlCountOnPeak: boolean;
   feedback: ExerciseFeedback;
   metrics: FrameMetrics;
   angleHistory: AnglePoint[];
+  repRecords: RepRecord[];
   preprocessConfig: PreprocessConfig;
   voiceEnabled: boolean;
   isPaused: boolean;
@@ -51,6 +57,10 @@ interface DesktopDashboardProps {
   hasUploadedVideo: boolean;
   onSelectExercise: (key: ExerciseKey) => void;
   onChangeSideMode: (mode: SideMode) => void;
+  onToggleCurlCountOnPeak: () => void;
+  onOpenSpecModal: () => void;
+  onClearRepRecords: () => void;
+  onSeekVideo?: (timeSec: number) => void;
   onToggleGaussian: () => void;
   onToggleClahe: () => void;
   onToggleAllPreprocess: () => void;
@@ -69,9 +79,11 @@ interface DesktopDashboardProps {
 export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   exerciseKey,
   sideMode,
+  curlCountOnPeak,
   feedback,
   metrics,
   angleHistory,
+  repRecords,
   preprocessConfig,
   voiceEnabled,
   isPaused,
@@ -80,6 +92,10 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   hasUploadedVideo,
   onSelectExercise,
   onChangeSideMode,
+  onToggleCurlCountOnPeak,
+  onOpenSpecModal,
+  onClearRepRecords,
+  onSeekVideo,
   onToggleGaussian,
   onToggleClahe,
   onToggleAllPreprocess,
@@ -101,9 +117,13 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
 
   const visDiff = metrics.preprocCoreVis - metrics.rawCoreVis;
   const visDiffPct = (visDiff * 100).toFixed(1);
+  const jitterReductionPct =
+    metrics.rawJitterPx > 0.05
+      ? Math.max(0, ((metrics.rawJitterPx - metrics.jitterPx) / metrics.rawJitterPx) * 100)
+      : 0;
 
   return (
-    <aside className="hidden h-full w-[440px] shrink-0 flex-col gap-3.5 overflow-y-auto border-l border-slate-800/90 bg-slate-950/95 p-4 xl:w-[470px] lg:flex">
+    <aside className="hidden h-full w-[440px] shrink-0 flex-col gap-3.5 overflow-y-auto border-l border-slate-800/90 bg-slate-950/95 p-4 xl:w-[475px] lg:flex">
       {/* 標題與系統效能列 */}
       <div className="flex items-center justify-between">
         <div>
@@ -117,7 +137,16 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold text-emerald-400">
+          <button
+            type="button"
+            onClick={onOpenSpecModal}
+            title="檢視標準動作規格說明"
+            className="flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold text-cyan-300 transition hover:bg-cyan-500/20"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            動作規格
+          </button>
+          <span className="rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono text-xs font-bold text-emerald-400">
             {metrics.fps.toFixed(1)} FPS
           </span>
           <button
@@ -210,8 +239,22 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           </div>
         </div>
 
-        {/* 雙角度指標格 */}
-        <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+        {/* 彎舉模式專屬 SDD 5.5 計數時機切換 */}
+        {!isSquat && (
+          <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-1.5 text-[11px]">
+            <span className="text-slate-400">計數時機（SDD 5.5）</span>
+            <button
+              type="button"
+              onClick={onToggleCurlCountOnPeak}
+              className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-semibold text-cyan-300 hover:bg-cyan-500/20"
+            >
+              {curlCountOnPeak ? '頂點收縮即計數' : '完整離心下放計數（推薦）'}
+            </button>
+          </div>
+        )}
+
+        {/* 角度指標格 */}
+        <div className={`mt-3 grid gap-2 ${!isSquat ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
             <div className="text-[11px] text-slate-400">{primaryName}</div>
             <div className="mt-0.5 font-mono text-xl font-bold text-cyan-300 tabular-nums">
@@ -224,6 +267,16 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
               {feedback.secondaryAngle !== null ? `${feedback.secondaryAngle.toFixed(1)}°` : '-- °'}
             </div>
           </div>
+          {!isSquat && (
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
+              <div className="text-[11px] text-slate-400">軀幹直立角</div>
+              <div className="mt-0.5 font-mono text-xl font-bold text-emerald-300 tabular-nums">
+                {feedback.extraAngle !== null && feedback.extraAngle !== undefined
+                  ? `${feedback.extraAngle.toFixed(1)}°`
+                  : '-- °'}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 進度條 */}
@@ -242,7 +295,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           </div>
         </div>
 
-        {/* 即時生物力學姿勢狀態標籤（依優先級顯示最關鍵提示） */}
+        {/* 即時生物力學姿勢狀態標籤 */}
         <div
           className={`mt-3 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
             feedback.warnings.length > 0
@@ -271,10 +324,18 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
         </div>
       </div>
 
+      {/* 動作紀錄與即時改善建議面板（即時鏡頭 & 本地影片共用） */}
+      <RepHistoryPanel
+        exerciseKey={exerciseKey}
+        records={repRecords}
+        onClearRecords={onClearRepRecords}
+        onSeekVideo={hasUploadedVideo ? onSeekVideo : undefined}
+      />
+
       {/* 即時關節角度折線圖 */}
       <AngleTrendChart exerciseKey={exerciseKey} history={angleHistory} />
 
-      {/* 影像前處理消融實驗與 Before/After 對比控制面板 */}
+      {/* 影像前處理消融實驗與 SDD 量化指標對比面板 */}
       <div className="rounded-2xl border border-slate-800/90 bg-slate-900/70 p-3.5">
         <div className="mb-2.5 flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
@@ -343,9 +404,9 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           />
         </div>
 
-        {/* Raw vs Preprocessed 核心關節平均可見度即時量化比較 */}
-        <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-[11px]">
-          <div className="mb-1.5 flex items-center justify-between">
+        {/* Raw vs Preprocessed 核心關節平均可見度與 SDD 4.4 低信心幀 / EMA 降抖對比 */}
+        <div className="mt-3 space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-[11px]">
+          <div className="flex items-center justify-between">
             <span className="font-semibold text-slate-300">核心關節平均可見度對比</span>
             <span
               className={`font-mono font-bold ${
@@ -381,10 +442,26 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
               </span>
             </div>
           </div>
+
+          <div className="grid grid-cols-2 gap-2 border-t border-slate-800/80 pt-2 font-mono text-[10px]">
+            <div className="rounded-lg bg-slate-900/80 px-2 py-1.5">
+              <div className="text-slate-400">低信心幀比例 (&lt;0.6)</div>
+              <div className="mt-0.5 text-xs font-bold text-amber-300">
+                {metrics.lowConfRatioPct.toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-900/80 px-2 py-1.5">
+              <div className="text-slate-400">EMA 濾波抑抖 (原→滑)</div>
+              <div className="mt-0.5 text-xs font-bold text-emerald-300">
+                {metrics.rawJitterPx.toFixed(1)}→{metrics.jitterPx.toFixed(1)}px (-
+                {jitterReductionPct.toFixed(0)}%)
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* 影像來源控制與實驗匯出（CSV / PNG / 測試影片） */}
+      {/* 影像來源控制與實驗匯出（CSV / PNG / 本地測試影片） */}
       <div className="grid grid-cols-2 gap-2 text-xs">
         <button
           type="button"
@@ -418,14 +495,24 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
         </button>
 
         {hasUploadedVideo ? (
-          <button
-            type="button"
-            onClick={onUseLiveCamera}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-500/50 bg-cyan-500/15 py-2 font-medium text-cyan-200"
-          >
-            <Video className="h-3.5 w-3.5" />
-            切回即時攝影機
-          </button>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={onUseLiveCamera}
+              className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-cyan-500/50 bg-cyan-500/15 py-2 font-medium text-cyan-200"
+            >
+              <Video className="h-3.5 w-3.5" />
+              即時鏡頭
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="更換本地測試影片"
+              className="flex w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-amber-300 hover:border-amber-400/60"
+            >
+              <Film className="h-3.5 w-3.5" />
+            </button>
+          </div>
         ) : (
           <div className="flex gap-1.5">
             <button
@@ -434,7 +521,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
               className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-900/70 py-2 font-medium text-slate-300 hover:text-white"
             >
               <Film className="h-3.5 w-3.5" />
-              測試影片
+              本地影片
             </button>
             <button
               type="button"

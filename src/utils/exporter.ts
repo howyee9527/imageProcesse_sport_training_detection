@@ -44,11 +44,14 @@ export function exportExperimentCsv(records: CsvLogRecord[], tag = 'fitness'): v
     'raw_core_visibility',
     'preproc_core_visibility',
     'all_visibility',
+    'raw_jitter_px',
     'jitter_px',
+    'low_conf_ratio_pct',
     'primary_angle',
     'secondary_angle',
     'is_form_valid',
     'warnings',
+    'latest_advice',
   ];
 
   const rows = records.map((r) =>
@@ -66,11 +69,14 @@ export function exportExperimentCsv(records: CsvLogRecord[], tag = 'fitness'): v
       r.rawCoreVisibility.toFixed(4),
       r.preprocCoreVisibility.toFixed(4),
       r.allVisibility.toFixed(4),
+      r.rawJitterPx.toFixed(3),
       r.jitterPx.toFixed(3),
+      r.lowConfRatioPct.toFixed(2),
       r.primaryAngle !== null ? r.primaryAngle.toFixed(2) : '',
       r.secondaryAngle !== null ? r.secondaryAngle.toFixed(2) : '',
       r.isFormValid ? 1 : 0,
       r.warnings,
+      r.latestAdvice,
     ]
       .map(escapeCsvCell)
       .join(','),

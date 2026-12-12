@@ -1,8 +1,8 @@
 /**
  * 共用資料結構與型別合約（Type Contracts）。
  *
- * 1:1 對應原 Python 版本之資料合約，確保影像前處理、EMA 座標平滑濾波、
- * 健身動作狀態機與 RWD 視覺介面之間維持高內聚、低耦合。
+ * 對應 SDD.md 系統規格書之資料合約，確保影像前處理、EMA 座標平滑濾波、
+ * 健身動作狀態機、每一下動作紀錄與改善建議、以及 RWD 視覺介面之間維持高內聚、低耦合。
  */
 
 export type ExerciseKey = 'squat' | 'curl';
@@ -10,6 +10,7 @@ export type ExerciseStage = 'IDLE' | 'DOWN' | 'UP';
 export type ActiveSide = 'left' | 'right';
 export type SideMode = 'auto' | 'left' | 'right';
 export type FacingMode = 'user' | 'environment';
+export type RepQuality = 'excellent' | 'warning' | 'incomplete';
 
 export interface LandmarkPoint {
   /** 像素 X 座標 (0 ~ frameWidth) */
@@ -51,6 +52,57 @@ export interface WarningItem {
   code: string;
   messageZh: string;
   speechZh: string;
+  /** 針對此錯誤之具體姿勢改善建議 */
+  adviceZh: string;
+}
+
+/** 單次動作（含完整計數或半程未達標嘗試）之紀錄與改善建議 */
+export interface RepRecord {
+  id: string;
+  /** 第幾次有效動作（若為半程未達標嘗試則為 null） */
+  repNumber: number | null;
+  /** true=完成有效計數；false=半程未達標折返 */
+  isCompleted: boolean;
+  exerciseKey: ExerciseKey;
+  exerciseNameZh: string;
+  activeSide: ActiveSide;
+  /** 系統時間標籤（HH:MM:SS） */
+  timestamp: string;
+  /** 本地影片模式下對應之影片秒數（即時鏡頭為 null） */
+  videoTimeSec: number | null;
+  /** 單次動作耗時（秒） */
+  durationSec: number;
+  /** 該次動作達到之極值主角度（深蹲最低膝角 / 彎舉最緊肘角） */
+  peakPrimaryAngle: number;
+  /** 該次動作期間之最大輔助偏離角（深蹲最大軀幹前傾 / 彎舉最大大臂擺角） */
+  maxSecondaryAngle: number;
+  /** 品質分級 */
+  quality: RepQuality;
+  /** 該次動作觸發之所有錯誤代碼清單 */
+  issueCodes: string[];
+  /** 針對本次動作生成之即時改善建議 */
+  adviceZh: string;
+}
+
+/** 動作開始偵測前呈現之標準動作規格書 */
+export interface ExerciseSpec {
+  exerciseKey: ExerciseKey;
+  nameZh: string;
+  nameEn: string;
+  summaryZh: string;
+  cameraSetupZh: string;
+  coreJointsZh: string[];
+  angleSpecs: Array<{
+    label: string;
+    target: string;
+    detail: string;
+  }>;
+  tempoSpecZh: string;
+  commonFaults: Array<{
+    title: string;
+    trigger: string;
+    fix: string;
+  }>;
 }
 
 export interface ExerciseFeedback {
@@ -66,6 +118,8 @@ export interface ExerciseFeedback {
   primaryAngle: number | null;
   /** 輔助關節夾角（深蹲軀幹傾角 / 彎舉大臂穩定角），低可見度超時為 null */
   secondaryAngle: number | null;
+  /** 額外輔助角度（如彎舉大臂相對垂直軸夾角或軀幹傾角） */
+  extraAngle?: number | null;
   /** 動作完成進度百分比 (0 ~ 100) */
   progress: number;
   /** 當幀姿勢是否符合標準規範 */
@@ -82,6 +136,8 @@ export interface ExerciseFeedback {
   missingJoints: MissingJointInfo[];
   /** 連續低可見度掉幀計數（1 ~ 15 為防抖寬限緩衝期） */
   lowVisFrames: number;
+  /** 當幀若剛完成一次動作或半程折返，回傳對應動作紀錄與即時改善建議 */
+  completedRep?: RepRecord | null;
 }
 
 export interface FrameMetrics {
@@ -94,8 +150,19 @@ export interface FrameMetrics {
   rawCoreVis: number;
   /** 全身 33 關節點平均可見度 */
   allVis: number;
+  /** EMA 平滑前之原始關節平均像素位移抖動量（供驗證 EMA 抑抖效果） */
+  rawJitterPx: number;
   /** EMA 平滑後之平均像素位移抖動量 */
   jitterPx: number;
+  /** 累積低信心幀比例（coreVis < 0.6 之百分比 0~100） */
+  lowConfRatioPct: number;
+}
+
+export interface VideoPlaybackState {
+  currentTime: number;
+  duration: number;
+  playbackRate: number;
+  fileName: string | null;
 }
 
 export interface CsvLogRecord {
@@ -112,11 +179,14 @@ export interface CsvLogRecord {
   rawCoreVisibility: number;
   preprocCoreVisibility: number;
   allVisibility: number;
+  rawJitterPx: number;
   jitterPx: number;
+  lowConfRatioPct: number;
   primaryAngle: number | null;
   secondaryAngle: number | null;
   isFormValid: boolean;
   warnings: string;
+  latestAdvice: string;
 }
 
 export interface AnglePoint {
