@@ -619,14 +619,12 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           </div>
         )}
 
-        {/* 姿勢違規或超時低可見度浮動警示橫幅 */}
+        {/* 姿勢違規或超時低可見度浮動警示橫幅（依優先級顯示最關鍵的一條提示） */}
         {lastFeedbackRef.current && lastFeedbackRef.current.warnings.length > 0 && (
           <div className="pointer-events-none absolute top-14 left-1/2 z-20 w-[92%] max-w-lg -translate-x-1/2">
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-red-500/80 bg-red-950/85 px-4 py-2.5 text-center text-sm font-bold text-red-100 shadow-xl backdrop-blur-md">
               <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
-              <span>
-                {lastFeedbackRef.current.warnings.map((w) => w.messageZh).join(' ｜ ')}
-              </span>
+              <span>{lastFeedbackRef.current.warnings[0].messageZh}</span>
             </div>
           </div>
         )}

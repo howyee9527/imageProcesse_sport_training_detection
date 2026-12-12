@@ -45,11 +45,24 @@ export const SQUAT_LEFT_IDS = [11, 23, 25, 27] as const; // 左：肩、髖、�
 export const SQUAT_RIGHT_IDS = [12, 24, 26, 28] as const; // 右：肩、髖、膝、踝
 
 export const SQUAT_STAND_ANGLE = 160.0; // 完全站立之膝關節下限角（>= 160°）
+export const SQUAT_SQUATTING_ANGLE = 145.0; // 進入下蹲階段之膝關節門檻角（< 145° 啟用生物力學姿勢檢測）
 export const SQUAT_SHALLOW_MAX_ANGLE = 135.0; // 曾明顯下蹲但未達標之半程深蹲上限角
 export const SQUAT_RETURN_STAND_ANGLE = 155.0; // 半程深蹲折返回升觸發警告門檻
 export const SQUAT_BOTTOM_ANGLE = 100.0; // 下蹲達標（底部）之膝關節上限角（<= 100°）
 export const SQUAT_TORSO_MAX_ANGLE = 45.0; // 軀幹相對垂直軸過度前傾警告閾值（> 45°）
+export const SQUAT_VALGUS_RATIO = 0.85; // 膝蓋內扣判定：雙膝水平寬度 < 雙踝水平寬度 * 0.85
+export const SQUAT_VALGUS_MIN_ANKLE_WIDTH_PX = 16.0; // 雙踝最小水平距離（像素），避免正側面雙腳重疊誤判內扣
+export const SQUAT_KNEE_FORWARD_RATIO = 0.4; // 重心前移判定：膝蓋相對腳踝水平前推 > 0.4 * 小腿長度
+export const SQUAT_HIP_INSUFFICIENT_DROP_RATIO = 0.25; // 髖部下沉不足門檻：髖部高於膝蓋超過 0.25 * 小腿長度
 export const SQUAT_MIN_HOLD_FRAMES = 3; // 狀態轉移與違規確認所需連續達標幀數
+
+/** 深蹲姿勢錯誤優先級（數值越小優先順序越高）：膝蓋內扣 > 背部前傾 > 重心前移 > 蹲得不夠深 */
+export const SQUAT_WARNING_PRIORITY: Record<string, number> = {
+  KNEE_VALGUS: 1,
+  TORSO_LEAN: 2,
+  WEIGHT_FORWARD: 3,
+  SHALLOW_SQUAT: 4,
+};
 
 // =============================================================================
 // 4. 二頭肌彎舉（Bicep Curl）必要關節與狀態機角度閾值（僅上半身，絕不檢查膝蓋與腳踝）
@@ -83,10 +96,20 @@ export const LANDMARK_NAMES: Record<number, { zh: string; en: string }> = {
 };
 
 export const WARNINGS: Record<string, WarningItem> = {
+  KNEE_VALGUS: {
+    code: 'KNEE_VALGUS',
+    messageZh: '膝蓋請向外推，避免內扣',
+    speechZh: '膝蓋不要內扣',
+  },
   TORSO_LEAN: {
     code: 'TORSO_LEAN',
-    messageZh: '請抬頭挺胸，勿過度前傾！',
-    speechZh: '請抬頭挺胸',
+    messageZh: '挺胸打直，背部過度前傾',
+    speechZh: '背部過度前傾',
+  },
+  WEIGHT_FORWARD: {
+    code: 'WEIGHT_FORWARD',
+    messageZh: '屁股往後坐，重心放腳跟',
+    speechZh: '屁股往後坐，重心放腳跟',
   },
   SHALLOW_SQUAT: {
     code: 'SHALLOW_SQUAT',

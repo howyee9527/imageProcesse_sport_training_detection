@@ -12,7 +12,9 @@
 import React, { useRef } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Camera,
+  CheckCircle2,
   FileSpreadsheet,
   Film,
   FlipHorizontal2,
@@ -238,6 +240,34 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
               className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-75"
             />
           </div>
+        </div>
+
+        {/* 即時生物力學姿勢狀態標籤（依優先級顯示最關鍵提示） */}
+        <div
+          className={`mt-3 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+            feedback.warnings.length > 0
+              ? 'border-red-500/60 bg-red-950/50 text-red-200'
+              : feedback.stage === 'IDLE'
+                ? 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
+          }`}
+        >
+          {feedback.warnings.length > 0 ? (
+            <>
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
+              <span>{feedback.warnings[0].messageZh}</span>
+            </>
+          ) : feedback.stage === 'IDLE' ? (
+            <>
+              <Activity className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>{isSquat ? '請站直面對或側對鏡頭準備開始' : '請自然伸直手臂準備開始'}</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span>姿勢標準，動作穩定進行中</span>
+            </>
+          )}
         </div>
       </div>
 

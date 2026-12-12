@@ -228,11 +228,27 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
           </div>
         </div>
 
-        {/* 底部動作行程進度條 */}
+        {/* 底部動作行程進度條與即時姿勢狀態標籤 */}
         <div className="mt-3">
-          <div className="mb-1 flex justify-between text-[11px] font-medium text-slate-400">
-            <span>動作行程完成度</span>
-            <span className="font-mono text-cyan-300">{Math.round(feedback.progress)}%</span>
+          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium">
+            <span
+              className={`truncate font-semibold ${
+                feedback.warnings.length > 0
+                  ? 'text-red-300'
+                  : feedback.stage === 'IDLE'
+                    ? 'text-amber-300'
+                    : 'text-emerald-300'
+              }`}
+            >
+              {feedback.warnings.length > 0
+                ? `⚠ ${feedback.warnings[0].messageZh}`
+                : feedback.stage === 'IDLE'
+                  ? '就位預備中'
+                  : '✓ 姿勢標準'}
+            </span>
+            <span className="shrink-0 font-mono text-cyan-300">
+              {Math.round(feedback.progress)}%
+            </span>
           </div>
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
             <div
