@@ -1,10 +1,15 @@
-# === Python 編譯與快取檔案 ===
+# === Node.js / Vite / Vercel 建置與套件目錄 ===
+node_modules/
+dist/
+dist-ssr/
+.vercel/
+*.local
+
+# === Python 舊版備份與快取檔案 ===
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
-
-# === 虛擬環境 ===
 venv/
 .venv/
 env/
@@ -14,41 +19,19 @@ ENV/
 .env
 .env.*
 
-# === 打包、建置與發佈產物 ===
-build/
-dist/
-*.egg-info/
-.eggs/
-*.egg
-
-# === 測試、覆蓋率與程式碼檢查快取 ===
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-
-# === 作業系統自動產生的檔案 ===
+# === 作業系統與編輯器自動產生的檔案 ===
 .DS_Store
 Thumbs.db
 Desktop.ini
-
-# === IDE 與編輯器設定 ===
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# === 測試用大型影片檔與自動下載之模型權重 ===
+# === 測試用大型影片檔與日誌 ===
 *.mp4
 *.avi
 *.mov
 *.mkv
-*.task
-
-# === 日誌與暫存檔 ===
 *.log
 *.tmp
-
-# === 執行期實驗輸出目錄（截圖與 CSV 數據） ===
-outputs/
