@@ -197,9 +197,143 @@ class TestBicepCurlStateMachine(unittest.TestCase):
         self.assertFalse(fb.is_form_valid)
         self.assertIn((11, 13), fb.fault_segments)
 
-        # 低可見度警告檢查
-        fb_low = analyzer.update(make_curl_landmarks(40.0, visibility=0.1))
-        self.assertIn(WARN_LOW_VIS_CURL, fb_low.warnings)
+        # 低可見度防抖寬限測試：單幀低可見度不跳警告，連續超過 15 幀才觸發警告
+        fb_low_1 = analyzer.update(make_curl_landmarks(40.0, visibility=0.1))
+        self.assertNotIn(WARN_LOW_VIS_CURL, fb_low_1.warnings)
+        self.assertEqual(fb_low_1.low_vis_frames, 1)
+        self.assertTrue(len(fb_low_1.missing_joints) > 0)
+
+        for _ in range(15):
+            fb_low_timeout = analyzer.update(make_curl_landmarks(40.0, visibility=0.1))
+        self.assertIn(WARN_LOW_VIS_CURL, fb_low_timeout.warnings)
+        self.assertEqual(fb_low_timeout.stage, "IDLE")
+        self.assertEqual(fb_low_timeout.rep_count, 3)
+
+    def test_bicep_curl_only_checks_upper_body_without_knees_or_ankles(self) -> None:
+        """二頭肌彎舉模式僅檢查肩、肘、腕、髖，即使膝蓋與腳踝完全缺席或 visibility=0 仍應正常計數。"""
+        analyzer = BicepCurlAnalyzer(side_mode="auto", count_on_peak=False)
+
+        def upper_only(elbow_angle: float) -> LandmarksMap:
+            lm = make_curl_landmarks(elbow_angle, upper_arm_angle_deg=10.0, visibility=0.55, side="right")
+            # 刻意將雙膝、雙踝設為 0.0 模擬坐在電腦前只拍到上半身
+            for lower_id in (25, 26, 27, 28):
+                lm[lower_id] = LandmarkPoint(0.0, 0.0, 0.0, 0.0)
+            return lm
+
+        for _ in range(3):
+            fb = analyzer.update(upper_only(165.0))
+        self.assertEqual(fb.active_side, "right")
+        self.assertEqual(fb.stage, "DOWN")
+        self.assertEqual(fb.warnings, [])
+
+        for _ in range(3):
+            fb = analyzer.update(upper_only(35.0))
+        self.assertEqual(fb.stage, "UP")
+
+        for _ in range(3):
+            fb = analyzer.update(upper_only(162.0))
+        self.assertEqual(fb.stage, "DOWN")
+        self.assertEqual(fb.rep_count, 1)
+        self.assertEqual(fb.missing_joints, [])
+
+
+class TestAdaptiveVisibilityAndGracePeriod(unittest.TestCase):
+    """驗證動作分流檢查、單側自適應切換、0.5 門檻、15 幀寬限緩衝與缺失關節 Debug 資訊。"""
+
+    def test_squat_ignores_missing_wrists_and_face_and_accepts_min_vis_above_0_5(self) -> None:
+        """深蹲模式僅檢查肩、髖、膝、踝，且最低可見度 > 0.5 即有效。"""
+        analyzer = SquatAnalyzer(side_mode="auto")
+
+        def squat_no_face_wrist(knee_angle: float) -> LandmarksMap:
+            lm = make_squat_landmarks(knee_angle, torso_lean_deg=15.0, visibility=0.52, side="left")
+            # 刻意將臉部與雙腕設為 0.0，驗證不會干擾深蹲判定
+            for ignored_id in (0, 1, 2, 15, 16):
+                lm[ignored_id] = LandmarkPoint(0.0, 0.0, 0.0, 0.0)
+            return lm
+
+        for _ in range(3):
+            fb = analyzer.update(squat_no_face_wrist(170.0))
+        self.assertEqual(fb.stage, "UP")
+        self.assertEqual(fb.active_side, "left")
+
+        for _ in range(3):
+            fb = analyzer.update(squat_no_face_wrist(92.0))
+        self.assertEqual(fb.stage, "DOWN")
+
+        for _ in range(3):
+            fb = analyzer.update(squat_no_face_wrist(170.0))
+        self.assertEqual(fb.rep_count, 1)
+        self.assertEqual(fb.warnings, [])
+
+    def test_auto_select_switches_immediately_when_active_side_partially_occluded(self) -> None:
+        """原本左側有效但突然腳踝被遮擋 (<0.5) 時，若右側完整入鏡 (>=0.5) 應立即切換至右側。"""
+        analyzer = SquatAnalyzer(side_mode="auto")
+
+        # 先鎖定左側（高可見度）
+        for _ in range(3):
+            fb = analyzer.update(make_squat_landmarks(170.0, visibility=0.92, side="left"))
+        self.assertEqual(fb.active_side, "left")
+        self.assertEqual(fb.stage, "UP")
+
+        # 下一幀：左側平均仍較高 (0.95*3 + 0.32)/4 = 0.7925，但左踝掉到 0.32 (<0.5)；
+        # 右側平均 0.75 但四點皆 >= 0.5 -> 必須立刻切至右側並正常計數，不可卡死在左側！
+        mixed = make_squat_landmarks(92.0, visibility=0.75, side="right")
+        left_lm = make_squat_landmarks(170.0, visibility=0.95, side="left")
+        for lid in (11, 23, 25):
+            mixed[lid] = left_lm[lid]
+        mixed[27] = LandmarkPoint(300.0, 470.0, 0.0, 0.32)
+
+        for _ in range(3):
+            fb = analyzer.update(mixed)
+        self.assertEqual(fb.active_side, "right")
+        self.assertEqual(fb.stage, "DOWN")
+        self.assertEqual(fb.missing_joints, [])
+        self.assertEqual(fb.warnings, [])
+
+    def test_grace_period_buffers_brief_dropouts_and_reports_exact_missing_joint(self) -> None:
+        """連續 <= 15 幀低可見度應維持計數狀態且不跳警告，超過 15 幀才警告並精確回報缺失關節。"""
+        analyzer = SquatAnalyzer(side_mode="left")
+
+        # 就位並進入下蹲底部 DOWN
+        for _ in range(3):
+            analyzer.update(make_squat_landmarks(170.0, visibility=0.90, side="left"))
+        for _ in range(3):
+            fb_down = analyzer.update(make_squat_landmarks(90.0, visibility=0.90, side="left"))
+        self.assertEqual(fb_down.stage, "DOWN")
+        self.assertIsNotNone(fb_down.primary_angle)
+
+        # 模擬連續 10 幀反光導致左踝可見度掉至 0.32（仍在 15 幀寬限期內）
+        dropped = make_squat_landmarks(90.0, visibility=0.90, side="left")
+        dropped[27] = LandmarkPoint(300.0, 470.0, 0.0, 0.32)
+        for frame_i in range(1, 11):
+            fb_buf = analyzer.update(dropped)
+            self.assertNotIn(WARN_LOW_VIS_SQUAT, fb_buf.warnings)
+            self.assertEqual(fb_buf.stage, "DOWN")
+            self.assertEqual(fb_buf.low_vis_frames, frame_i)
+            self.assertEqual(fb_buf.missing_joints, [("Ankle", 0.32)])
+            self.assertIsNotNone(fb_buf.primary_angle)
+
+        # 恢復正常並起身，應無縫完成計數 +1
+        for _ in range(3):
+            fb_rep = analyzer.update(make_squat_landmarks(170.0, visibility=0.90, side="left"))
+        self.assertEqual(fb_rep.rep_count, 1)
+        self.assertEqual(fb_rep.stage, "UP")
+        self.assertEqual(fb_rep.low_vis_frames, 0)
+        self.assertEqual(fb_rep.missing_joints, [])
+
+        # 若連續掉幀達 15 幀仍不觸發警告，第 16 幀正式觸發警告並重置回 IDLE（保留累計次數）
+        for _ in range(15):
+            fb_15 = analyzer.update(dropped)
+        self.assertNotIn(WARN_LOW_VIS_SQUAT, fb_15.warnings)
+        self.assertEqual(fb_15.stage, "UP")
+
+        fb_16 = analyzer.update(dropped)
+        self.assertIn(WARN_LOW_VIS_SQUAT, fb_16.warnings)
+        self.assertEqual(fb_16.stage, "IDLE")
+        self.assertEqual(fb_16.rep_count, 1)
+        self.assertEqual(fb_16.missing_joints, [("Ankle", 0.32)])
+        self.assertEqual(HUDVisualizer._format_side_tag(fb_16.active_side), "Side: L")
+        self.assertEqual(HUDVisualizer._format_missing_joints(fb_16.missing_joints), "Missing: Ankle (0.32)")
 
 
 class TestVisualizerAndLoggerIntegration(unittest.TestCase):
@@ -228,6 +362,18 @@ class TestVisualizerAndLoggerIntegration(unittest.TestCase):
         rendered = visualizer.render(frame, landmarks, feedback, metrics, pre_cfg)
         self.assertEqual(rendered.shape, frame.shape)
         self.assertGreater(int(rendered.sum()), 0)
+
+        # 額外驗證寬限緩衝期與超時低可見度狀態之 Debug HUD 渲染
+        dropped = make_squat_landmarks(95.0, visibility=0.9)
+        dropped[27] = LandmarkPoint(300.0, 470.0, 0.0, 0.32)
+        fb_grace = analyzer.update(dropped)
+        rendered_grace = visualizer.render(frame, dropped, fb_grace, metrics, pre_cfg)
+        self.assertEqual(rendered_grace.shape, frame.shape)
+
+        for _ in range(15):
+            fb_warn = analyzer.update(dropped)
+        rendered_warn = visualizer.render(frame, dropped, fb_warn, metrics, pre_cfg)
+        self.assertEqual(rendered_warn.shape, frame.shape)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)

@@ -4,10 +4,11 @@
 - 主要角度：膝關節夾角（髖—膝—踝）
 - 輔助角度：軀幹前傾角（髖指向肩向量與垂直向上軸之夾角）
 - 狀態轉移：IDLE -> UP (站立就位) -> DOWN (下蹲達標) -> UP (起身完成，計數 +1)
+- 必要關節點（單側自適應，不檢查手腕與臉部）：肩膀、髖部、膝蓋、腳踝
 - 錯誤偵測：
   1. Keep Chest Up!：軀幹過度前傾 (> 45° 連續 3 幀)
   2. Squat Deeper!：半程深蹲未達標即折返回升
-  3. Adjust Camera / Full Body：活動側核心關節可見度不足 (< 0.5)
+  3. Adjust Camera Distance：單側必要關節連續低可見度 (> 15 幀) 才跳出警告
 """
 
 from typing import List, Optional, Tuple
@@ -21,7 +22,7 @@ from utils.types import ExerciseFeedback, LandmarksMap, SideMode
 
 WARN_TORSO_LEAN = "Keep Chest Up!"
 WARN_SHALLOW_SQUAT = "Squat Deeper!"
-WARN_LOW_VIS_SQUAT = "Adjust Camera / Full Body"
+WARN_LOW_VIS_SQUAT = "Adjust Camera Distance"
 
 
 class SquatAnalyzer(BaseExercise):
@@ -53,22 +54,33 @@ class SquatAnalyzer(BaseExercise):
         self._min_knee_in_up = 180.0
 
     def update(self, landmarks: Optional[LandmarksMap]) -> ExerciseFeedback:
-        """依據當幀平滑後關節點更新深蹲狀態機並回傳分析結果。"""
+        """依據當幀平滑後關節點更新深蹲狀態機並回傳分析結果（僅檢查單側肩、髖、膝、踝）。"""
         if not landmarks:
-            return self._handle_low_visibility(
-                core_ids=config.SQUAT_LEFT_IDS if self._active_side == "left" else config.SQUAT_RIGHT_IDS
+            default_core_ids = (
+                config.SQUAT_LEFT_IDS if self._active_side == "left" else config.SQUAT_RIGHT_IDS
+            )
+            return self._handle_low_visibility_with_grace(
+                landmarks=None,
+                core_ids=default_core_ids,
+                low_vis_warning=WARN_LOW_VIS_SQUAT,
+                reset_phase_cb=self._reset_phase_counters,
             )
 
         active_side, core_ids = self._select_active_side(
             landmarks,
             config.SQUAT_LEFT_IDS,
             config.SQUAT_RIGHT_IDS,
+            min_visibility=config.MIN_LANDMARK_VISIBILITY,
         )
 
-        if not self._are_landmarks_visible(landmarks, core_ids):
-            return self._handle_low_visibility(core_ids=core_ids)
+        if not self._are_landmarks_visible(landmarks, core_ids, config.MIN_LANDMARK_VISIBILITY):
+            return self._handle_low_visibility_with_grace(
+                landmarks=landmarks,
+                core_ids=core_ids,
+                low_vis_warning=WARN_LOW_VIS_SQUAT,
+                reset_phase_cb=self._reset_phase_counters,
+            )
 
-        self._low_vis_frames = 0
         shoulder_id, hip_id, knee_id, ankle_id = core_ids
 
         shoulder = landmarks[shoulder_id]
@@ -151,7 +163,7 @@ class SquatAnalyzer(BaseExercise):
                 warnings.append(transient_msg)
             is_form_valid = False
 
-        return ExerciseFeedback(
+        feedback = ExerciseFeedback(
             exercise_name=self.name,
             rep_count=self.rep_count,
             stage=self.stage,
@@ -163,24 +175,7 @@ class SquatAnalyzer(BaseExercise):
             active_side=active_side,
             core_landmark_ids=core_ids,
             fault_segments=fault_segments,
+            missing_joints=[],
+            low_vis_frames=0,
         )
-
-    def _handle_low_visibility(self, core_ids: Tuple[int, ...]) -> ExerciseFeedback:
-        """處理核心關節缺失或可見度不足之保護邏輯。"""
-        self._low_vis_frames += 1
-        if self._low_vis_frames > config.MAX_MISSING_FRAMES:
-            self._reset_phase_counters()
-
-        return ExerciseFeedback(
-            exercise_name=self.name,
-            rep_count=self.rep_count,
-            stage=self.stage,
-            primary_angle=None,
-            secondary_angle=None,
-            progress=0.0,
-            is_form_valid=False,
-            warnings=[WARN_LOW_VIS_SQUAT],
-            active_side=self._active_side,
-            core_landmark_ids=core_ids,
-            fault_segments=[],
-        )
+        return self._record_valid_feedback(feedback)

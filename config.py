@@ -5,7 +5,7 @@ EMA 座標平滑濾波、各健身動作狀態機角度閾值與 OpenCV HUD 視�
 """
 
 from pathlib import Path
-from typing import Tuple
+from typing import Dict, Tuple
 
 # =============================================================================
 # 專案路徑與輸出目錄設定
@@ -47,13 +47,29 @@ CLAHE_TILE_GRID_SIZE: Tuple[int, int] = (8, 8)  # 自適應直方圖等化網格
 # =============================================================================
 EPSILON: float = 1e-8  # 防止零向量內積除以零之極小值
 EMA_ALPHA: float = 0.35  # EMA 平滑係數 alpha (0~1)，兼顧低延遲與抖動抑制
-MIN_LANDMARK_VISIBILITY: float = 0.5  # 單一關節點視為有效之最低可見度閾值
+MIN_LANDMARK_VISIBILITY: float = 0.5  # 單側必要關節點視為有效之最低可見度閾值（>= 0.5 即有效）
 LOW_CONFIDENCE_THRESHOLD: float = 0.6  # 實驗指標統計「低信心幀比例」之核心可見度門檻
-MAX_MISSING_FRAMES: int = 15  # 連續失聯或低可見度超過此幀數時重置濾波器與狀態機
+MAX_MISSING_FRAMES: int = 15  # 連續低可見度寬限緩衝幀數：超過此幀數才跳出鏡頭調整警告並重置狀態機
 
 # 身體活動側自動選擇設定 ("auto" | "left" | "right")
 ACTIVE_SIDE_DEFAULT: str = "auto"
-SIDE_SWITCH_HYSTERESIS: float = 0.10  # 另一側平均可見度高出此幅度才切換，防止左右跳動
+SIDE_SWITCH_HYSTERESIS: float = 0.05  # 兩側皆達標時，另一側平均可見度高出此幅度才切換（單側遮擋時無遲滯立即切換）
+
+# 必要關節點 ID 對應之英文簡稱（供 OpenCV 畫面 Debug 提示，避免原生 putText 中文亂碼）
+LANDMARK_NAMES_EN: Dict[int, str] = {
+    11: "Shoulder",
+    12: "Shoulder",
+    13: "Elbow",
+    14: "Elbow",
+    15: "Wrist",
+    16: "Wrist",
+    23: "Hip",
+    24: "Hip",
+    25: "Knee",
+    26: "Knee",
+    27: "Ankle",
+    28: "Ankle",
+}
 
 # =============================================================================
 # 5. 深蹲（Squat）幾何與狀態機閾值

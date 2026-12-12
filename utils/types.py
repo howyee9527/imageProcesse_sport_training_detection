@@ -54,6 +54,8 @@ class ExerciseFeedback:
     active_side: ActiveSide = "left"  # 當前採計之身體側
     core_landmark_ids: Tuple[int, ...] = ()  # 該動作核心關節 ID 清單
     fault_segments: List[Tuple[int, int]] = field(default_factory=list)  # 違規需標紅之肢段連線
+    missing_joints: List[Tuple[str, float]] = field(default_factory=list)  # 信心度不足之缺失關節 (部位名稱, 可見度)
+    low_vis_frames: int = 0  # 目前連續低可見度掉幀計數（<= MAX_MISSING_FRAMES 時為寬限緩衝期）
 
 
 @dataclass

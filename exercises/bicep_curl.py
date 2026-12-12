@@ -4,10 +4,11 @@
 - 主要角度：肘關節夾角（肩—肘—腕）
 - 輔助角度：大臂穩定度夾角（髖—肩—肘），衡量上臂相對軀幹的前後擺動幅度
 - 狀態轉移：IDLE -> DOWN (手臂伸直預備) -> UP (彎舉頂點收縮) -> DOWN (控制下放完成，計數 +1)
+- 必要關節點（僅需上半身，絕對不檢查膝蓋與腳踝）：肩膀、手肘、手腕、髖部
 - 錯誤偵測：
   1. Keep Elbow Fixed!：大臂過度晃動借力 (> 30° 連續 3 幀)
   2. Curl Higher!：彎舉收縮高度不足即折返下放
-  3. Show Full Arm：活動側核心關節可見度不足 (< 0.5)
+  3. Adjust Camera / Upper Body：單側上半身必要關節連續低可見度 (> 15 幀) 才跳出警告
 """
 
 from typing import List, Optional, Tuple
@@ -21,7 +22,7 @@ from utils.types import ExerciseFeedback, LandmarksMap, SideMode
 
 WARN_ELBOW_SWING = "Keep Elbow Fixed!"
 WARN_INCOMPLETE_CURL = "Curl Higher!"
-WARN_LOW_VIS_CURL = "Show Full Arm"
+WARN_LOW_VIS_CURL = "Adjust Camera / Upper Body"
 
 
 class BicepCurlAnalyzer(BaseExercise):
@@ -58,22 +59,33 @@ class BicepCurlAnalyzer(BaseExercise):
         self._min_elbow_in_down = 180.0
 
     def update(self, landmarks: Optional[LandmarksMap]) -> ExerciseFeedback:
-        """依據當幀平滑後關節點更新二頭肌彎舉狀態機並回傳分析結果。"""
+        """依據當幀平滑後關節點更新二頭肌彎舉狀態機並回傳分析結果（僅檢查單側肩、肘、腕、髖）。"""
         if not landmarks:
-            return self._handle_low_visibility(
-                core_ids=config.CURL_LEFT_IDS if self._active_side == "left" else config.CURL_RIGHT_IDS
+            default_core_ids = (
+                config.CURL_LEFT_IDS if self._active_side == "left" else config.CURL_RIGHT_IDS
+            )
+            return self._handle_low_visibility_with_grace(
+                landmarks=None,
+                core_ids=default_core_ids,
+                low_vis_warning=WARN_LOW_VIS_CURL,
+                reset_phase_cb=self._reset_phase_counters,
             )
 
         active_side, core_ids = self._select_active_side(
             landmarks,
             config.CURL_LEFT_IDS,
             config.CURL_RIGHT_IDS,
+            min_visibility=config.MIN_LANDMARK_VISIBILITY,
         )
 
-        if not self._are_landmarks_visible(landmarks, core_ids):
-            return self._handle_low_visibility(core_ids=core_ids)
+        if not self._are_landmarks_visible(landmarks, core_ids, config.MIN_LANDMARK_VISIBILITY):
+            return self._handle_low_visibility_with_grace(
+                landmarks=landmarks,
+                core_ids=core_ids,
+                low_vis_warning=WARN_LOW_VIS_CURL,
+                reset_phase_cb=self._reset_phase_counters,
+            )
 
-        self._low_vis_frames = 0
         shoulder_id, elbow_id, wrist_id, hip_id = core_ids
 
         shoulder = landmarks[shoulder_id]
@@ -159,7 +171,7 @@ class BicepCurlAnalyzer(BaseExercise):
                 warnings.append(transient_msg)
             is_form_valid = False
 
-        return ExerciseFeedback(
+        feedback = ExerciseFeedback(
             exercise_name=self.name,
             rep_count=self.rep_count,
             stage=self.stage,
@@ -171,24 +183,7 @@ class BicepCurlAnalyzer(BaseExercise):
             active_side=active_side,
             core_landmark_ids=core_ids,
             fault_segments=fault_segments,
+            missing_joints=[],
+            low_vis_frames=0,
         )
-
-    def _handle_low_visibility(self, core_ids: Tuple[int, ...]) -> ExerciseFeedback:
-        """處理手臂核心關節缺失或可見度不足之保護邏輯。"""
-        self._low_vis_frames += 1
-        if self._low_vis_frames > config.MAX_MISSING_FRAMES:
-            self._reset_phase_counters()
-
-        return ExerciseFeedback(
-            exercise_name=self.name,
-            rep_count=self.rep_count,
-            stage=self.stage,
-            primary_angle=None,
-            secondary_angle=None,
-            progress=0.0,
-            is_form_valid=False,
-            warnings=[WARN_LOW_VIS_CURL],
-            active_side=self._active_side,
-            core_landmark_ids=core_ids,
-            fault_segments=[],
-        )
+        return self._record_valid_feedback(feedback)

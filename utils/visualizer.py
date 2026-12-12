@@ -40,9 +40,11 @@ POSE_SKELETON_CONNECTIONS: Tuple[Tuple[int, int], ...] = (
 WARNING_ZH_MAP: Dict[str, str] = {
     "Keep Chest Up!": "請抬頭挺胸，勿過度前傾！",
     "Squat Deeper!": "下蹲深度不足，請蹲低一點！",
+    "Adjust Camera Distance": "請調整鏡頭距離（需拍到單側肩至腳踝）！",
     "Adjust Camera / Full Body": "請調整鏡頭距離以拍到全身！",
     "Keep Elbow Fixed!": "大臂過度晃動，請夾緊上臂勿借力！",
     "Curl Higher!": "彎舉高度不足，請完整收縮至頂點！",
+    "Adjust Camera / Upper Body": "請調整鏡頭距離（需拍到單側上半身與手臂）！",
     "Show Full Arm": "請確保活動側手臂與肩膀完整入鏡！",
 }
 
@@ -99,8 +101,9 @@ class HUDVisualizer:
         if landmarks:
             self._draw_skeleton(canvas, landmarks, feedback)
 
-        # 2. 繪製左上「動作狀態主面板」
+        # 2. 繪製左上「動作狀態主面板」與角落「側別 / 缺失關節 Debug 提示列」
         self._draw_exercise_panel(canvas, feedback)
+        self._draw_visibility_debug_badge(canvas, feedback)
 
         # 3. 繪製右上「系統效能與實驗監控面板」
         self._draw_metrics_panel(canvas, metrics, pre_cfg, is_paused=is_paused)
@@ -108,9 +111,9 @@ class HUDVisualizer:
         # 4. 繪製右側「垂直動作進度條」
         self._draw_progress_bar(canvas, feedback.progress)
 
-        # 5. 若有姿勢違規或低可見度，於下方中央繪製警示橫幅
+        # 5. 若有姿勢違規或超時低可見度，於下方中央繪製警示橫幅（附缺失部位 Debug 資訊）
         if feedback.warnings:
-            self._draw_warning_banner(canvas, feedback.warnings)
+            self._draw_warning_banner(canvas, feedback)
 
         # 6. 繪製最底部快捷鍵提示狀態列
         self._draw_bottom_shortcut_bar(canvas)
@@ -192,12 +195,28 @@ class HUDVisualizer:
                     color=config.COLOR_KEYPOINT_ACCENT,
                 )
 
+    @staticmethod
+    def _format_side_tag(active_side: str) -> str:
+        """將 active_side 轉為簡短側別標籤（Side: L 或 Side: R）。"""
+        return "Side: L" if active_side == "left" else "Side: R"
+
+    @staticmethod
+    def _format_missing_joints(missing_joints: List[Tuple[str, float]], max_items: int = 2) -> str:
+        """將缺失/低信心關節清單格式化為簡潔 Debug 字串（如 Missing: Ankle (0.32)）。"""
+        if not missing_joints:
+            return ""
+        shown = [f"{name} ({vis:.2f})" for name, vis in missing_joints[:max_items]]
+        extra = len(missing_joints) - len(shown)
+        suffix = f" +{extra}" if extra > 0 else ""
+        return "Missing: " + ", ".join(shown) + suffix
+
     def _draw_exercise_panel(self, canvas: np.ndarray, feedback: ExerciseFeedback) -> None:
-        """繪製左上角動作主面板（模式、次數、狀態、主/輔關節角度）。"""
-        x1, y1, panel_w, panel_h = 16, 16, 265, 168
+        """繪製左上角動作主面板（模式、側別、次數、狀態、主/輔關節角度）。"""
+        x1, y1, panel_w, panel_h = 16, 16, 290, 168
         self._draw_alpha_box(canvas, x1, y1, x1 + panel_w, y1 + panel_h)
 
         is_squat = feedback.exercise_name == "Squat"
+        side_tag = self._format_side_tag(feedback.active_side)
         p_str = f"{feedback.primary_angle:5.1f} deg" if feedback.primary_angle is not None else "  --  deg"
         s_str = f"{feedback.secondary_angle:5.1f} deg" if feedback.secondary_angle is not None else "  --  deg"
 
@@ -209,13 +228,12 @@ class HUDVisualizer:
 
         if self.use_chinese and self._pil_available:
             ex_zh = EXERCISE_ZH_MAP.get(feedback.exercise_name, feedback.exercise_name)
-            side_zh = SIDE_ZH_MAP.get(feedback.active_side, feedback.active_side)
             p_name = "膝關節角" if is_squat else "肘關節角"
             s_name = "軀幹傾角" if is_squat else "大臂擺角"
             self._draw_pil_texts(
                 canvas,
                 [
-                    (f"模式 : {ex_zh} ({side_zh})", (x1 + 14, y1 + 12), 18, config.COLOR_KEYPOINT_ACCENT),
+                    (f"模式 : {ex_zh} ({side_tag})", (x1 + 14, y1 + 12), 18, config.COLOR_KEYPOINT_ACCENT),
                     (f"次數 : {feedback.rep_count}", (x1 + 14, y1 + 40), 26, config.COLOR_TEXT_WHITE),
                     (f"狀態 : {feedback.stage}", (x1 + 14, y1 + 78), 18, stage_color),
                     (f"{p_name} : {p_str}", (x1 + 14, y1 + 108), 16, config.COLOR_TEXT_WHITE),
@@ -225,13 +243,13 @@ class HUDVisualizer:
             return
 
         # OpenCV 原生高效能英文渲染（避免原生 cv2.putText 繪製中文產生 ??? 亂碼）
-        mode_str = f"MODE : {feedback.exercise_name.upper()} ({feedback.active_side.upper()})"
+        mode_str = f"MODE : {feedback.exercise_name.upper()} | {side_tag}"
         p_label = "KNEE " if is_squat else "ELBOW"
         s_label = "TORSO" if is_squat else "UPARM"
 
         cv2.putText(
             canvas, mode_str, (x1 + 14, y1 + 30),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.52, config.COLOR_KEYPOINT_ACCENT, 1, cv2.LINE_AA,
+            cv2.FONT_HERSHEY_SIMPLEX, 0.50, config.COLOR_KEYPOINT_ACCENT, 1, cv2.LINE_AA,
         )
         cv2.putText(
             canvas, f"REPS : {feedback.rep_count}", (x1 + 14, y1 + 68),
@@ -248,6 +266,50 @@ class HUDVisualizer:
         cv2.putText(
             canvas, f"{s_label}: {s_str}", (x1 + 14, y1 + 152),
             cv2.FONT_HERSHEY_SIMPLEX, 0.52, config.COLOR_TEXT_MUTED, 1, cv2.LINE_AA,
+        )
+
+    def _draw_visibility_debug_badge(self, canvas: np.ndarray, feedback: ExerciseFeedback) -> None:
+        """於左上主面板正下方繪製視覺 Debug 提示列（顯示 Side: L/R 與具體缺失關節名稱/信心度）。"""
+        side_tag = self._format_side_tag(feedback.active_side)
+        missing_text = self._format_missing_joints(feedback.missing_joints)
+
+        if not missing_text:
+            debug_text = f"{side_tag} | Joints: OK"
+            text_color = config.COLOR_SKELETON_NORMAL
+            border_color: Optional[Tuple[int, int, int]] = None
+        elif feedback.low_vis_frames <= config.MAX_MISSING_FRAMES:
+            debug_text = f"{side_tag} | {missing_text} [{feedback.low_vis_frames}/{config.MAX_MISSING_FRAMES}]"
+            text_color = config.COLOR_WARNING_AMBER
+            border_color = config.COLOR_WARNING_AMBER
+        else:
+            debug_text = f"{side_tag} | {missing_text}"
+            text_color = config.COLOR_ALERT_RED
+            border_color = config.COLOR_ALERT_RED
+
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        scale = 0.46
+        thickness = 1
+        (tw, th), _ = cv2.getTextSize(debug_text, font, scale, thickness)
+
+        x1, y1 = 16, 192
+        pad_x, pad_y = 10, 7
+        box_w = min(canvas.shape[1] - 32, max(290, tw + pad_x * 2))
+        box_h = th + pad_y * 2
+        x2, y2 = x1 + box_w, y1 + box_h
+
+        self._draw_alpha_box(canvas, x1, y1, x2, y2, alpha=0.72)
+        if border_color is not None:
+            cv2.rectangle(canvas, (x1, y1), (x2, y2), border_color, 1)
+
+        cv2.putText(
+            canvas,
+            debug_text,
+            (x1 + pad_x, y1 + pad_y + th - 1),
+            font,
+            scale,
+            text_color,
+            thickness,
+            cv2.LINE_AA,
         )
 
     def _draw_metrics_panel(
@@ -337,31 +399,45 @@ class HUDVisualizer:
             cv2.FONT_HERSHEY_SIMPLEX, 0.45, config.COLOR_TEXT_WHITE, 1, cv2.LINE_AA,
         )
 
-    def _draw_warning_banner(self, canvas: np.ndarray, warnings: List[str]) -> None:
-        """於畫面中下方繪製醒目的錯誤姿勢糾正警告框。"""
+    def _draw_warning_banner(self, canvas: np.ndarray, feedback: ExerciseFeedback) -> None:
+        """於畫面中下方繪製醒目的錯誤姿勢糾正警告框，並於旁附上側別與具體缺失關節資訊。"""
         height, width = canvas.shape[:2]
         banner_h = 44
         y2 = height - 44
         y1 = y2 - banner_h
 
+        warnings = feedback.warnings
+        side_tag = self._format_side_tag(feedback.active_side)
+        missing_text = self._format_missing_joints(feedback.missing_joints)
+        debug_suffix = f" | {side_tag} | {missing_text}" if missing_text else ""
+
         if self.use_chinese and self._pil_available:
             zh_msgs = [WARNING_ZH_MAP.get(w, w) for w in warnings]
             full_text = "警告：" + " / ".join(zh_msgs)
-            banner_w = min(width - 40, max(320, len(full_text) * 20 + 36))
+            if missing_text:
+                full_text += f" [{side_tag} | {missing_text}]"
+            banner_w = min(width - 40, max(360, len(full_text) * 18 + 36))
             x1 = (width - banner_w) // 2
             x2 = x1 + banner_w
             self._draw_alpha_box(canvas, x1, y1, x2, y2, bg_color=(20, 20, 95), alpha=0.80)
             cv2.rectangle(canvas, (x1, y1), (x2, y2), config.COLOR_ALERT_RED, 2)
-            self._draw_pil_texts(canvas, [(full_text, (x1 + 18, y1 + 9), 20, config.COLOR_TEXT_WHITE)])
+            self._draw_pil_texts(canvas, [(full_text, (x1 + 18, y1 + 10), 18, config.COLOR_TEXT_WHITE)])
             return
 
-        full_text = "WARNING: " + " | ".join(warnings)
+        full_text = "WARNING: " + " | ".join(warnings) + debug_suffix
         font = cv2.FONT_HERSHEY_SIMPLEX
-        scale = 0.62
+        scale = 0.58
         thickness = 2
         (tw, th), _ = cv2.getTextSize(full_text, font, scale, thickness)
 
-        banner_w = min(width - 32, tw + 40)
+        # 若含缺失關節名稱較長，自動微調字體大小避免超出視窗寬度被截斷
+        max_text_w = max(120, width - 64)
+        if tw > max_text_w:
+            scale = max(0.42, scale * (max_text_w / float(tw)))
+            thickness = 1
+            (tw, th), _ = cv2.getTextSize(full_text, font, scale, thickness)
+
+        banner_w = min(width - 32, tw + 36)
         x1 = max(16, (width - banner_w) // 2)
         x2 = x1 + banner_w
 
