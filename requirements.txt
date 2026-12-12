@@ -1,0 +1,12 @@
+# AI 居家健身教練 - 相依套件清單
+# 支援 Python 3.10 ~ 3.13+
+
+opencv-python>=4.8.0
+mediapipe>=0.10.9
+numpy>=1.24.0
+
+# 選配：若需於畫面渲染繁體中文字型（--chinese-ui）
+Pillow>=10.0.0
+
+# 單元測試
+pytest>=7.4.0
