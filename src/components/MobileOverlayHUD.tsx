@@ -15,6 +15,7 @@ import {
   ChevronUp,
   Download,
   Film,
+  Flag,
   FlipHorizontal2,
   Lightbulb,
   RotateCcw,
@@ -51,6 +52,7 @@ interface MobileOverlayHUDProps {
   onToggleAllPreprocess: () => void;
   onToggleSplitView: () => void;
   onReset: () => void;
+  onFinishWorkout: () => void;
   onSnapshot: () => void;
   onToggleLogging: () => void;
 }
@@ -74,6 +76,7 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
   onToggleAllPreprocess,
   onToggleSplitView,
   onReset,
+  onFinishWorkout,
   onSnapshot,
   onToggleLogging,
 }) => {
@@ -237,6 +240,15 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
             >
               <Download className="h-3 w-3" />
               {isLogging ? `匯出 (${loggedCount})` : 'CSV'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onFinishWorkout}
+              className="flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-200 backdrop-blur-md active:scale-95"
+            >
+              <Flag className="h-3 w-3" />
+              結束
             </button>
           </div>
 

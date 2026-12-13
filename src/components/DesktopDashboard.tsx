@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   Film,
+  Flag,
   FlipHorizontal2,
   Pause,
   Play,
@@ -34,11 +35,13 @@ import type {
   ExerciseFeedback,
   ExerciseKey,
   FrameMetrics,
+  LuminanceHistogramData,
   PreprocessConfig,
   RepRecord,
   SideMode,
 } from '../types/fitness';
 import { AngleTrendChart } from './AngleTrendChart';
+import { LuminanceHistogram } from './LuminanceHistogram';
 import { RepHistoryPanel } from './RepHistoryPanel';
 
 interface DesktopDashboardProps {
@@ -48,6 +51,7 @@ interface DesktopDashboardProps {
   feedback: ExerciseFeedback;
   metrics: FrameMetrics;
   angleHistory: AnglePoint[];
+  histogramData: LuminanceHistogramData | null;
   repRecords: RepRecord[];
   preprocessConfig: PreprocessConfig;
   voiceEnabled: boolean;
@@ -70,6 +74,7 @@ interface DesktopDashboardProps {
   onTogglePause: () => void;
   onToggleCameraFacing: () => void;
   onReset: () => void;
+  onFinishWorkout: () => void;
   onSnapshot: () => void;
   onToggleLogging: () => void;
   onUploadVideo: (file: File) => void;
@@ -83,6 +88,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   feedback,
   metrics,
   angleHistory,
+  histogramData,
   repRecords,
   preprocessConfig,
   voiceEnabled,
@@ -105,6 +111,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   onTogglePause,
   onToggleCameraFacing,
   onReset,
+  onFinishWorkout,
   onSnapshot,
   onToggleLogging,
   onUploadVideo,
@@ -488,6 +495,12 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
             </div>
           </div>
         </div>
+
+        {/* 即時亮度直方圖（RAW vs YUV-CLAHE 曲線對比） */}
+        <LuminanceHistogram
+          data={histogramData}
+          claheEnabled={preprocessConfig.enableClahe}
+        />
       </div>
 
       {/* 影像來源控制與實驗匯出（CSV / PNG / 本地測試影片） */}
@@ -562,6 +575,15 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
             </button>
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={onFinishWorkout}
+          className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500/90 to-emerald-500/90 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-cyan-500/15 transition hover:brightness-110"
+        >
+          <Flag className="h-3.5 w-3.5" />
+          結束訓練・查看結算戰報
+        </button>
 
         <input
           ref={fileInputRef}

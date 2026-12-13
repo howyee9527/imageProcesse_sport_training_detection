@@ -194,3 +194,9 @@ export interface AnglePoint {
   primary: number | null;
   secondary: number | null;
 }
+
+/** 原始畫面 vs 前處理後之亮度直方圖資料（64 bins，正規化 0~1） */
+export interface LuminanceHistogramData {
+  rawBins: number[];
+  procBins: number[];
+}

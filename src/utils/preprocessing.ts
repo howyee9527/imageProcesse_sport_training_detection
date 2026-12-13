@@ -12,7 +12,7 @@
  * 效能設計：採用預配置 TypedArray 緩衝池（Zero-GC Allocation），確保手機與筆電瀏覽器維持流暢高 FPS。
  */
 
-import type { PreprocessConfig } from '../types/fitness';
+import type { LuminanceHistogramData, PreprocessConfig } from '../types/fitness';
 
 function clampByte(val: number): number {
   return val < 0 ? 0 : val > 255 ? 255 : val | 0;
@@ -122,6 +122,49 @@ export class CanvasImagePreprocessor {
     if (config.enableGaussian) return 'Gaussian_Only';
     if (config.enableClahe) return 'CLAHE_Only';
     return 'RAW';
+  }
+
+  /**
+   * 計算原始畫面（Raw）與前處理後（YUV-CLAHE）之即時亮度直方圖對比資料。
+   * 採 4 像素步進取樣與 64 個亮度區間（每區間 4 灰階），兼顧 0.1ms 級極低耗時與曲線平滑度。
+   */
+  public static computeLuminanceHistograms(
+    rawImageData: ImageData,
+    procImageData: ImageData,
+    binCount = 64,
+  ): LuminanceHistogramData {
+    const rawHist = new Float32Array(binCount);
+    const procHist = new Float32Array(binCount);
+    const rawData = rawImageData.data;
+    const procData = procImageData.data;
+    const len = Math.min(rawData.length, procData.length);
+    const binScale = binCount / 256;
+
+    // 每 4 個像素取樣一次（step = 16 bytes），大幅降低瀏覽器 CPU 開銷
+    for (let i = 0; i < len; i += 16) {
+      const rY = 0.299 * rawData[i] + 0.587 * rawData[i + 1] + 0.114 * rawData[i + 2];
+      const pY = 0.299 * procData[i] + 0.587 * procData[i + 1] + 0.114 * procData[i + 2];
+
+      const rBin = Math.min(binCount - 1, Math.max(0, (rY * binScale) | 0));
+      const pBin = Math.min(binCount - 1, Math.max(0, (pY * binScale) | 0));
+      rawHist[rBin] += 1;
+      procHist[pBin] += 1;
+    }
+
+    let maxVal = 1;
+    for (let b = 0; b < binCount; b++) {
+      if (rawHist[b] > maxVal) maxVal = rawHist[b];
+      if (procHist[b] > maxVal) maxVal = procHist[b];
+    }
+
+    const rawBins = new Array<number>(binCount);
+    const procBins = new Array<number>(binCount);
+    for (let b = 0; b < binCount; b++) {
+      rawBins[b] = rawHist[b] / maxVal;
+      procBins[b] = procHist[b] / maxVal;
+    }
+
+    return { rawBins, procBins };
   }
 
   /**

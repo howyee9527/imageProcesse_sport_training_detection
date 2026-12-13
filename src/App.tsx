@@ -15,6 +15,7 @@ import { CameraStage, type CameraStageHandle } from './components/CameraStage';
 import { DesktopDashboard } from './components/DesktopDashboard';
 import { ExerciseSpecModal } from './components/ExerciseSpecModal';
 import { MobileOverlayHUD } from './components/MobileOverlayHUD';
+import { WorkoutSummaryModal } from './components/WorkoutSummaryModal';
 import {
   CLAHE_CLIP_LIMIT_DEFAULT,
   CLAHE_TILE_GRID_SIZE,
@@ -36,11 +37,16 @@ import type {
   ExerciseKey,
   FacingMode,
   FrameMetrics,
+  LuminanceHistogramData,
   PreprocessConfig,
   RepRecord,
   SideMode,
 } from './types/fitness';
-import { downloadSnapshotPng, exportExperimentCsv } from './utils/exporter';
+import {
+  downloadSnapshotPng,
+  exportExperimentCsv,
+  exportWorkoutSummaryCsv,
+} from './utils/exporter';
 import { EMASmoother } from './utils/geometry';
 import { CanvasImagePreprocessor } from './utils/preprocessing';
 import { SpeechCoach } from './utils/speechCoach';
@@ -106,9 +112,10 @@ export const App: React.FC = () => {
   const [uploadedVideoName, setUploadedVideoName] = useState<string | null>(null);
   const [videoPlaybackRate, setVideoPlaybackRate] = useState<number>(1);
 
-  // 動作開始偵測前標準規格說明視窗狀態（預設開啟，確保偵測前先行了解標準動作規格）
+  // 動作開始偵測前標準規格說明視窗與訓練結算戰報狀態
   const [isSpecModalOpen, setIsSpecModalOpen] = useState<boolean>(true);
   const [autoShowSpecOnSwitch, setAutoShowSpecOnSwitch] = useState<boolean>(true);
+  const [isSummaryOpen, setIsSummaryOpen] = useState<boolean>(false);
 
   const [modelStatus, setModelStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [modelMessage, setModelMessage] = useState<string>('正在載入姿態估測引擎...');
@@ -125,7 +132,9 @@ export const App: React.FC = () => {
   const [feedback, setFeedback] = useState<ExerciseFeedback>(INITIAL_FEEDBACK);
   const [metrics, setMetrics] = useState<FrameMetrics>(INITIAL_METRICS);
   const [angleHistory, setAngleHistory] = useState<AnglePoint[]>([]);
+  const [histogramData, setHistogramData] = useState<LuminanceHistogramData | null>(null);
   const [repRecords, setRepRecords] = useState<RepRecord[]>([]);
+  const [sessionRecords, setSessionRecords] = useState<RepRecord[]>([]);
 
   // CSV 實驗記錄狀態
   const [isLogging, setIsLogging] = useState(false);
@@ -212,6 +221,30 @@ export const App: React.FC = () => {
     setRepRecords([]);
     latestAdviceRef.current = '';
   }, []);
+
+  const handleFinishWorkout = useCallback(() => {
+    setIsPaused(true);
+    setIsSummaryOpen(true);
+  }, []);
+
+  const handleRestartWorkout = useCallback(() => {
+    setIsSummaryOpen(false);
+    setSessionRecords([]);
+    csvRecordsRef.current = [];
+    setLoggedCount(0);
+    setIsLogging(false);
+    setIsPaused(false);
+    resetAllTracking(activeAnalyzer);
+  }, [activeAnalyzer, resetAllTracking]);
+
+  const handleExportSummaryCsv = useCallback(() => {
+    if (csvRecordsRef.current.length > 0) {
+      const modeDesc = CanvasImagePreprocessor.describeMode(preprocessConfigRef.current);
+      exportExperimentCsv(csvRecordsRef.current, `${exerciseKey}_${modeDesc}`);
+    } else if (sessionRecords.length > 0) {
+      exportWorkoutSummaryCsv(sessionRecords);
+    }
+  }, [exerciseKey, sessionRecords]);
 
   const handleStartDetection = useCallback(() => {
     speechRef.current.unlock();
@@ -332,11 +365,12 @@ export const App: React.FC = () => {
     (nextFeedback: ExerciseFeedback, nextMetrics: FrameMetrics) => {
       frameIndexRef.current += 1;
 
-      // 1. 立即寫入新完成的動作紀錄與改善建議（不節流，確保絕不漏記）
+      // 1. 立即寫入新完成的動作紀錄與改善建議（不節流，同時寫入跨動作結算紀錄）
       if (nextFeedback.completedRep) {
         const record = nextFeedback.completedRep;
         latestAdviceRef.current = record.adviceZh;
         setRepRecords((prev) => [record, ...prev].slice(0, 60));
+        setSessionRecords((prev) => [record, ...prev]);
       }
 
       // 2. 中文語音教練計數與錯誤姿勢提醒
@@ -503,6 +537,20 @@ export const App: React.FC = () => {
         onClose={handleStartDetection}
       />
 
+      {/* 訓練結算戰報彈窗 */}
+      <WorkoutSummaryModal
+        isOpen={isSummaryOpen}
+        sessionRecords={sessionRecords}
+        hasCsvFrames={csvRecordsRef.current.length > 0}
+        csvFrameCount={csvRecordsRef.current.length}
+        onExportCsv={handleExportSummaryCsv}
+        onClose={() => {
+          setIsSummaryOpen(false);
+          setIsPaused(false);
+        }}
+        onRestartWorkout={handleRestartWorkout}
+      />
+
       {/* 左側（電腦雙欄）或 全螢幕（手機端）：即時相機 / 本地影片舞台 */}
       <section className="relative flex flex-1 flex-col overflow-hidden">
         <CameraStage
@@ -512,7 +560,7 @@ export const App: React.FC = () => {
           preprocessConfig={preprocessConfig}
           facingMode={facingMode}
           isPaused={isPaused}
-          isDetectionActive={!isSpecModalOpen}
+          isDetectionActive={!isSpecModalOpen && !isSummaryOpen}
           uploadedVideoUrl={uploadedVideoUrl}
           uploadedVideoName={uploadedVideoName}
           videoPlaybackRate={videoPlaybackRate}
@@ -521,6 +569,7 @@ export const App: React.FC = () => {
           onRestartVideoWithReset={handleRestartVideoWithReset}
           onSplitRatioChange={handleSplitRatioChange}
           onFrameResult={handleFrameResult}
+          onHistogramUpdate={setHistogramData}
           onModelStatusChange={handleModelStatusChange}
         />
 
@@ -560,6 +609,7 @@ export const App: React.FC = () => {
           onToggleAllPreprocess={handleToggleAllPreprocess}
           onToggleSplitView={handleToggleSplitView}
           onReset={handleReset}
+          onFinishWorkout={handleFinishWorkout}
           onSnapshot={handleSnapshot}
           onToggleLogging={handleToggleLogging}
         />
@@ -583,6 +633,7 @@ export const App: React.FC = () => {
         feedback={feedback}
         metrics={metrics}
         angleHistory={angleHistory}
+        histogramData={histogramData}
         repRecords={repRecords}
         preprocessConfig={preprocessConfig}
         voiceEnabled={voiceEnabled}
@@ -605,6 +656,7 @@ export const App: React.FC = () => {
         onTogglePause={handleTogglePause}
         onToggleCameraFacing={handleToggleCameraFacing}
         onReset={handleReset}
+        onFinishWorkout={handleFinishWorkout}
         onSnapshot={handleSnapshot}
         onToggleLogging={handleToggleLogging}
         onUploadVideo={handleUploadVideo}

@@ -67,10 +67,10 @@ export const SQUAT_WARNING_PRIORITY: Record<string, number> = {
 };
 
 // =============================================================================
-// 4. 二頭肌彎舉（Bicep Curl）必要關節與狀態機角度閾值（僅上半身，絕不檢查膝蓋與腳踝）
+// 4. 二頭肌彎舉（Bicep Curl）必要關節與狀態機角度閾值（僅需肩、肘、腕，髖部為可選計算）
 // =============================================================================
-export const CURL_LEFT_IDS = [11, 13, 15, 23] as const; // 左：肩、肘、腕、髖
-export const CURL_RIGHT_IDS = [12, 14, 16, 24] as const; // 右：肩、肘、腕、髖
+export const CURL_LEFT_IDS = [11, 13, 15] as const; // 左：肩、肘、腕（髖 23 為可選）
+export const CURL_RIGHT_IDS = [12, 14, 16] as const; // 右：肩、肘、腕（髖 24 為可選）
 
 export const CURL_EXTEND_ANGLE = 155.0; // 手臂完全下放伸直之肘關節下限角（>= 155°）
 export const CURL_FLEX_ANGLE = 45.0; // 彎舉至頂點收縮之肘關節上限角（<= 45°）
@@ -92,10 +92,10 @@ export const CURL_WARNING_PRIORITY: Record<string, number> = {
 };
 
 // =============================================================================
-// 4-2. 過頭肩推（Overhead Press）必要關節與狀態機閾值（僅上半身，支援坐姿與半身）
+// 4-2. 過頭肩推（Overhead Press）必要關節與狀態機閾值（僅需肩、肘、腕，髖部為可選計算）
 // =============================================================================
-export const PRESS_LEFT_IDS = [11, 13, 15, 23] as const; // 左：肩、肘、腕、髖
-export const PRESS_RIGHT_IDS = [12, 14, 16, 24] as const; // 右：肩、肘、腕、髖
+export const PRESS_LEFT_IDS = [11, 13, 15] as const; // 左：肩、肘、腕（髖 23 為可選）
+export const PRESS_RIGHT_IDS = [12, 14, 16] as const; // 右：肩、肘、腕（髖 24 為可選）
 
 export const PRESS_READY_ELBOW_ANGLE = 100.0; // 預備姿態：手腕約在肩膀高度且肘角 < 100°
 export const PRESS_READY_WRIST_Y_RATIO = 0.75; // 預備姿態手腕與肩膀垂直距離上限（<= 0.75 * 上臂長）
@@ -196,9 +196,9 @@ export const WARNINGS: Record<string, WarningItem> = {
   },
   LOW_VIS_CURL: {
     code: 'LOW_VIS_CURL',
-    messageZh: '請調整鏡頭距離（需拍到單側上半身與手臂）',
-    speechZh: '請讓上半身與手臂入鏡',
-    adviceZh: '請確保單側肩、肘、腕與髖部完整出現在畫面內（半身或坐姿即可）。',
+    messageZh: '請調整鏡頭距離（需拍到單側肩、肘、腕）',
+    speechZh: '請讓手臂完整入鏡',
+    adviceZh: '請確保單側肩、肘、腕三個關節完整出現在畫面內（近距離坐姿即可）。',
   },
   PRESS_TORSO_LEAN: {
     code: 'PRESS_TORSO_LEAN',
@@ -226,9 +226,9 @@ export const WARNINGS: Record<string, WarningItem> = {
   },
   LOW_VIS_PRESS: {
     code: 'LOW_VIS_PRESS',
-    messageZh: '請調整鏡頭距離（需拍到單側上半身與舉手高度）',
-    speechZh: '請讓上半身與舉手完整入鏡',
-    adviceZh: '請確保單側肩、肘、腕與髖部在舉手過頭時仍完整位於畫面內（坐姿半身即可）。',
+    messageZh: '請調整鏡頭距離（需拍到單側肩、肘、腕舉手高度）',
+    speechZh: '請讓舉手手臂完整入鏡',
+    adviceZh: '請確保單側肩、肘、腕在舉手過頭時仍完整位於畫面內（近距離坐姿即可）。',
   },
 };
 
@@ -262,8 +262,8 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     nameZh: '二頭肌彎舉（Bicep Curl）',
     nameEn: 'Standing / Seated Bicep Curl',
     summaryZh: '孤立訓練肱二頭肌；完整經歷「手臂伸直預備 → 彎舉至頂點收縮 → 控制下放回伸直」即計為 1 次有效動作（可選頂點即計數）。',
-    cameraSetupZh: '建議側面或斜側面 45°～90° 拍攝，僅需單側上半身「肩、肘、腕、髖」入鏡（不需拍到下肢，坐姿亦可測試）。',
-    coreJointsZh: ['肩關節 (11/12)', '肘關節 (13/14)', '腕關節 (15/16)', '髖關節 (23/24)'],
+    cameraSetupZh: '建議側面或斜側面 45°～90° 拍攝，僅需單側「肩、肘、腕」入鏡即可運作（近距離坐姿亦可；若髖部入鏡將同步計算軀幹傾角）。',
+    coreJointsZh: ['肩關節 (11/12)', '肘關節 (13/14)', '腕關節 (15/16)', '髖關節 (23/24 可選)'],
     angleSpecs: [
       { label: '起始 / 下放伸直角', target: '肘角 ≥ 155°', detail: '手臂自然垂放伸直，連續 3 幀確認進入 DOWN' },
       { label: '頂點完整收縮角', target: '肘角 ≤ 45°', detail: '前臂向上收縮至二頭肌頂峰，連續 3 幀確認 UP' },
@@ -283,8 +283,8 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     nameZh: '過頭肩推（Overhead Press）',
     nameEn: 'Seated / Standing Overhead Press',
     summaryZh: '訓練三角肌前中束、肱三頭肌與核心抗伸展穩定度；完整經歷「肩部預備 → 垂直推舉過頭 → 控制下放回肩」即計為 1 次有效動作。',
-    cameraSetupZh: '建議正面或微斜 45° 拍攝，僅需單側上半身「肩、肘、腕、髖」完整入鏡（支援坐姿與半身鏡頭，上方需預留手腕舉高空間）。',
-    coreJointsZh: ['肩關節 (11/12)', '肘關節 (13/14)', '腕關節 (15/16)', '髖關節 (23/24)'],
+    cameraSetupZh: '建議正面或微斜 45° 拍攝，僅需單側「肩、肘、腕」入鏡即可運作（近距離坐姿亦可，上方需預留舉高空間；若髖部入鏡將同步檢測後仰）。',
+    coreJointsZh: ['肩關節 (11/12)', '肘關節 (13/14)', '腕關節 (15/16)', '髖關節 (23/24 可選)'],
     angleSpecs: [
       { label: '起始預備姿態', target: '肘角 < 100°', detail: '手腕位於肩膀高度附近，連續維持 3 幀確認進入預備' },
       { label: '頂點推舉達標', target: '肘角 > 160°', detail: '手臂完全推直過頭，且手腕高於肩膀 > 0.8 倍上臂長' },

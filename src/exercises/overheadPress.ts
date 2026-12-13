@@ -159,15 +159,17 @@ export class OverheadPressAnalyzer extends BaseExercise {
       );
     }
 
-    const [shoulderId, elbowId, wristId, hipId] = coreIds;
+    const [shoulderId, elbowId, wristId] = coreIds;
+    const hipId = side === 'left' ? 23 : 24;
     const shoulder = landmarks[shoulderId];
     const elbow = landmarks[elbowId];
     const wrist = landmarks[wristId];
     const hip = landmarks[hipId];
+    const isHipVisible = Boolean(hip && hip.visibility > MIN_LANDMARK_VISIBILITY);
 
-    // 1. 計算主要角（肘關節夾角）、輔助角（軀幹垂直傾角）與上臂幾何尺度
+    // 1. 計算主要角（肘關節夾角）、可選輔助角（髖部可見度 > 0.5 時才計算軀幹垂直傾角）與上臂幾何尺度
     const elbowAngle = calculateAngle(shoulder, elbow, wrist);
-    const torsoAngle = calculateVerticalAngle(hip, shoulder, true);
+    const torsoAngle = isHipVisible ? calculateVerticalAngle(hip, shoulder, true) : null;
     const upperArmLen = Math.max(EPSILON, Math.hypot(elbow.x - shoulder.x, elbow.y - shoulder.y));
 
     // Canvas Y 軸向下：手腕高於肩膀時 (shoulder.y - wrist.y) 為正值
@@ -200,14 +202,16 @@ export class OverheadPressAnalyzer extends BaseExercise {
         this.repStartVideoSec = videoTimeSec;
       }
       this.repMaxElbow = Math.max(this.repMaxElbow, elbowAngle);
-      this.repMaxTorsoLean = Math.max(this.repMaxTorsoLean, torsoAngle);
+      if (torsoAngle !== null) {
+        this.repMaxTorsoLean = Math.max(this.repMaxTorsoLean, torsoAngle);
+      }
     }
 
     const candidateWarnings: WarningItem[] = [];
     const segmentsByCode: Record<string, Array<[number, number]>> = {};
 
-    // 4. 軀幹過度後仰代償檢測（肩—髖與垂直線夾角 > 20° 連續 3 幀）
-    if (isActivelyPressing && torsoAngle > PRESS_TORSO_MAX_ANGLE) {
+    // 4. 軀幹過度後仰代償檢測（僅當髖部可見度 > 0.5 時啟用，未入鏡不觸發警告）
+    if (torsoAngle !== null && isActivelyPressing && torsoAngle > PRESS_TORSO_MAX_ANGLE) {
       this.torsoLeanHold += 1;
     } else {
       this.torsoLeanHold = 0;
@@ -283,7 +287,10 @@ export class OverheadPressAnalyzer extends BaseExercise {
           this.triggerTransientWarning(WARNINGS.PRESS_INCOMPLETE);
           const durationSec = this.computeRepDurationSec(videoTimeSec);
           const issues = [WARNINGS.PRESS_INCOMPLETE.code, ...Array.from(this.repIssues)];
-          const maxTorso = Math.max(this.repMaxTorsoLean, torsoAngle);
+          const maxTorso =
+            torsoAngle !== null
+              ? Math.max(this.repMaxTorsoLean, torsoAngle)
+              : this.repMaxTorsoLean;
 
           completedRep = this.createRepRecord({
             repNumber: null,
@@ -321,7 +328,10 @@ export class OverheadPressAnalyzer extends BaseExercise {
 
           const issueCodes = Array.from(this.repIssues);
           const maxElbow = Math.max(this.repMaxElbow, elbowAngle);
-          const maxTorso = Math.max(this.repMaxTorsoLean, torsoAngle);
+          const maxTorso =
+            torsoAngle !== null
+              ? Math.max(this.repMaxTorsoLean, torsoAngle)
+              : this.repMaxTorsoLean;
 
           completedRep = this.createRepRecord({
             repNumber: this.repCount,

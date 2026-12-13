@@ -5,7 +5,7 @@
  * - PNG 截圖將底層影像 Canvas（含 Before/After 分割畫面）與頂層骨架 HUD Canvas 合併為單張高畫質圖片下載。
  */
 
-import type { CsvLogRecord } from '../types/fitness';
+import type { CsvLogRecord, RepRecord } from '../types/fitness';
 
 function formatTimestampForFilename(): string {
   const now = new Date();
@@ -89,6 +89,57 @@ export function exportExperimentCsv(records: CsvLogRecord[], tag = 'fitness'): v
   const link = document.createElement('a');
   link.href = url;
   link.download = `metrics_${tag}_${formatTimestampForFilename()}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * 若未啟用逐幀 CSV 錄製，可將本次訓練各次動作評分紀錄匯出為結算摘要 CSV。
+ */
+export function exportWorkoutSummaryCsv(records: RepRecord[]): void {
+  if (records.length === 0) return;
+
+  const headers = [
+    'timestamp',
+    'exercise',
+    'active_side',
+    'rep_number',
+    'is_completed',
+    'quality',
+    'duration_sec',
+    'peak_primary_angle',
+    'max_secondary_angle',
+    'issue_codes',
+    'advice',
+  ];
+
+  const rows = records.map((r) =>
+    [
+      r.timestamp,
+      r.exerciseNameZh,
+      r.activeSide,
+      r.repNumber ?? '',
+      r.isCompleted ? 1 : 0,
+      r.quality,
+      r.durationSec.toFixed(2),
+      r.peakPrimaryAngle.toFixed(1),
+      r.maxSecondaryAngle.toFixed(1),
+      r.issueCodes.join(' | '),
+      r.adviceZh,
+    ]
+      .map(escapeCsvCell)
+      .join(','),
+  );
+
+  const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `workout_summary_${formatTimestampForFilename()}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

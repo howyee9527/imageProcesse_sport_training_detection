@@ -34,6 +34,7 @@ import type {
   FacingMode,
   FrameMetrics,
   LandmarksMap,
+  LuminanceHistogramData,
   PreprocessConfig,
 } from '../types/fitness';
 import { EMASmoother } from '../utils/geometry';
@@ -63,6 +64,7 @@ interface CameraStageProps {
   onRestartVideoWithReset: () => void;
   onSplitRatioChange: (ratio: number) => void;
   onFrameResult: (feedback: ExerciseFeedback, metrics: FrameMetrics) => void;
+  onHistogramUpdate?: (histogram: LuminanceHistogramData) => void;
   onModelStatusChange: (status: 'loading' | 'ready' | 'error', message?: string) => void;
 }
 
@@ -90,6 +92,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       onRestartVideoWithReset,
       onSplitRatioChange,
       onFrameResult,
+      onHistogramUpdate,
       onModelStatusChange,
     },
     ref,
@@ -126,6 +129,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
     uploadedUrlRef.current = uploadedVideoUrl;
     const onFrameResultRef = useRef(onFrameResult);
     onFrameResultRef.current = onFrameResult;
+    const onHistogramUpdateRef = useRef(onHistogramUpdate);
+    onHistogramUpdateRef.current = onHistogramUpdate;
 
     const cachedRawImageDataRef = useRef<ImageData | null>(null);
     const lastFeedbackRef = useRef<ExerciseFeedback | null>(null);
@@ -540,6 +545,12 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           cfg,
         );
         procCtx.putImageData(processed, 0, 0);
+
+        // 每 3 幀或暫停狀態下更新即時亮度直方圖（讓單幀切換 CLAHE 時直方圖也能即時變化）
+        if (onHistogramUpdateRef.current && (!isActiveRunning || localFrameCounter % 3 === 0)) {
+          const hist = CanvasImagePreprocessor.computeLuminanceHistograms(rawImageData, processed);
+          onHistogramUpdateRef.current(hist);
+        }
 
         // C. 合成底層顯示畫面
         if (cfg.splitView) {

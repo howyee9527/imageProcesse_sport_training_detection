@@ -169,17 +169,21 @@ export class BicepCurlAnalyzer extends BaseExercise {
       );
     }
 
-    const [shoulderId, elbowId, wristId, hipId] = coreIds;
+    const [shoulderId, elbowId, wristId] = coreIds;
+    const hipId = side === 'left' ? 23 : 24;
     const shoulder = landmarks[shoulderId];
     const elbow = landmarks[elbowId];
     const wrist = landmarks[wristId];
     const hip = landmarks[hipId];
+    const isHipVisible = Boolean(hip && hip.visibility > MIN_LANDMARK_VISIBILITY);
 
-    // 1. 計算主要角（肘關節夾角）與 SDD 雙重輔助角（髖-肩-肘大臂穩定角、肩-肘相對垂直向下軸夾角、軀幹後仰角）
+    // 1. 計算主要角（肘關節夾角）與輔助角（髖部可見度 > 0.5 時才計算軀幹傾角與髖-肩-肘夾角）
     const elbowAngle = calculateAngle(shoulder, elbow, wrist);
-    const upperArmAngle = calculateAngle(hip, shoulder, elbow);
     const armVerticalAngle = calculateVerticalAngle(shoulder, elbow, false);
-    const torsoSwingAngle = calculateVerticalAngle(hip, shoulder, true);
+    const upperArmAngle = isHipVisible
+      ? calculateAngle(hip, shoulder, elbow)
+      : armVerticalAngle;
+    const torsoSwingAngle = isHipVisible ? calculateVerticalAngle(hip, shoulder, true) : null;
 
     // 2. 計算彎舉收縮進度百分比：155° -> 0%, 45° -> 100%
     const angleSpan = Math.max(EPSILON, CURL_EXTEND_ANGLE - CURL_FLEX_ANGLE);
@@ -196,7 +200,9 @@ export class BicepCurlAnalyzer extends BaseExercise {
       }
       this.repMinElbow = Math.min(this.repMinElbow, elbowAngle);
       this.repMaxUpperArm = Math.max(this.repMaxUpperArm, upperArmAngle, armVerticalAngle);
-      this.repMaxTorsoSwing = Math.max(this.repMaxTorsoSwing, torsoSwingAngle);
+      if (torsoSwingAngle !== null) {
+        this.repMaxTorsoSwing = Math.max(this.repMaxTorsoSwing, torsoSwingAngle);
+      }
     }
 
     const candidateWarnings: WarningItem[] = [];
@@ -218,8 +224,12 @@ export class BicepCurlAnalyzer extends BaseExercise {
       segmentsByCode[WARNINGS.ELBOW_SWING.code] = [[shoulderId, elbowId]];
     }
 
-    // 5. 檢查軀幹後仰/晃動借力（軀幹傾角 > 20° 連續 3 幀）
-    if (isActivelyCurling && torsoSwingAngle > CURL_TORSO_SWING_MAX_ANGLE) {
+    // 5. 檢查軀幹後仰/晃動借力（僅當髖部可見度 > 0.5 時啟用，未入鏡不觸發警告）
+    if (
+      torsoSwingAngle !== null &&
+      isActivelyCurling &&
+      torsoSwingAngle > CURL_TORSO_SWING_MAX_ANGLE
+    ) {
       this.torsoSwingHold += 1;
     } else {
       this.torsoSwingHold = 0;
@@ -245,7 +255,10 @@ export class BicepCurlAnalyzer extends BaseExercise {
       const issueCodes = Array.from(this.repIssues);
       const peakElbow = Math.min(this.repMinElbow, elbowAngle);
       const maxUpperArm = Math.max(this.repMaxUpperArm, upperArmAngle, armVerticalAngle);
-      const maxTorso = Math.max(this.repMaxTorsoSwing, torsoSwingAngle);
+      const maxTorso =
+        torsoSwingAngle !== null
+          ? Math.max(this.repMaxTorsoSwing, torsoSwingAngle)
+          : this.repMaxTorsoSwing;
 
       completedRep = this.createRepRecord({
         repNumber: this.repCount,
@@ -321,7 +334,9 @@ export class BicepCurlAnalyzer extends BaseExercise {
               false,
               this.minElbowInDown,
               Math.max(this.repMaxUpperArm, upperArmAngle, armVerticalAngle),
-              Math.max(this.repMaxTorsoSwing, torsoSwingAngle),
+              torsoSwingAngle !== null
+                ? Math.max(this.repMaxTorsoSwing, torsoSwingAngle)
+                : this.repMaxTorsoSwing,
               durationSec,
               issues,
             ),
