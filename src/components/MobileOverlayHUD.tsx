@@ -81,9 +81,11 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
   const [showAdviceHistory, setShowAdviceHistory] = useState(false);
 
   const isSquat = exerciseKey === 'squat';
+  const isCurl = exerciseKey === 'curl';
+  const isPress = exerciseKey === 'press';
   const preprocOn = preprocessConfig.enableGaussian || preprocessConfig.enableClahe;
   const primaryLabel = isSquat ? '膝角' : '肘角';
-  const secondaryLabel = isSquat ? '軀幹' : '大臂';
+  const secondaryLabel = isSquat ? '軀幹' : isPress ? '軀幹' : '大臂';
   const latestRep = repRecords[0] ?? null;
 
   return (
@@ -95,7 +97,7 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
             <button
               type="button"
               onClick={() => onSelectExercise('squat')}
-              className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+              className={`rounded-full px-2.5 py-1.5 text-xs font-bold transition ${
                 isSquat
                   ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/30'
                   : 'text-slate-300 hover:text-white'
@@ -106,13 +108,24 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
             <button
               type="button"
               onClick={() => onSelectExercise('curl')}
-              className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                !isSquat
+              className={`rounded-full px-2.5 py-1.5 text-xs font-bold transition ${
+                isCurl
                   ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/30'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
               彎舉
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectExercise('press')}
+              className={`rounded-full px-2.5 py-1.5 text-xs font-bold transition ${
+                isPress
+                  ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/30'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              肩推
             </button>
           </div>
 

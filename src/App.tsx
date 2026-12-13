@@ -27,6 +27,7 @@ import {
   SQUAT_LEFT_IDS,
 } from './config/constants';
 import { BicepCurlAnalyzer } from './exercises/bicepCurl';
+import { OverheadPressAnalyzer } from './exercises/overheadPress';
 import { SquatAnalyzer } from './exercises/squat';
 import type {
   AnglePoint,
@@ -83,6 +84,7 @@ export const App: React.FC = () => {
     () => ({
       squat: new SquatAnalyzer('auto'),
       curl: new BicepCurlAnalyzer('auto', CURL_COUNT_ON_PEAK_DEFAULT),
+      press: new OverheadPressAnalyzer('auto'),
     }),
     [],
   );
@@ -189,6 +191,7 @@ export const App: React.FC = () => {
       setSideMode(mode);
       analyzers.squat.setSideMode(mode);
       analyzers.curl.setSideMode(mode);
+      analyzers.press.setSideMode(mode);
     },
     [analyzers],
   );
@@ -431,6 +434,9 @@ export const App: React.FC = () => {
         case '2':
           handleSelectExercise('curl');
           break;
+        case '3':
+          handleSelectExercise('press');
+          break;
         case 'p':
           handleToggleAllPreprocess();
           break;
@@ -561,7 +567,7 @@ export const App: React.FC = () => {
         {/* 電腦端（>= 1024px）底部快捷鍵提示狀態列 */}
         <div className="hidden items-center justify-between border-t border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] text-slate-400 lg:flex">
           <span>
-            快捷鍵：[1] 深蹲 · [2] 彎舉 · [P] 前處理 · [G] 高斯 · [C] CLAHE · [V] 分割對比 · [Space] 暫停 · [S] 截圖 · [L] CSV · [R] 重置
+            快捷鍵：[1] 深蹲 · [2] 彎舉 · [3] 肩推 · [P] 前處理 · [G] 高斯 · [C] CLAHE · [V] 分割對比 · [Space] 暫停 · [S] 截圖 · [L] CSV · [R] 重置
           </span>
           <span className="font-mono text-slate-500">
             推論 {metrics.inferenceMs.toFixed(1)} ms · 低信心 {metrics.lowConfRatioPct.toFixed(1)}% · 抖動 {metrics.jitterPx.toFixed(2)} px

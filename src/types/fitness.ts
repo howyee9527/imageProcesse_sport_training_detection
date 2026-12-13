@@ -5,7 +5,7 @@
  * 健身動作狀態機、每一下動作紀錄與改善建議、以及 RWD 視覺介面之間維持高內聚、低耦合。
  */
 
-export type ExerciseKey = 'squat' | 'curl';
+export type ExerciseKey = 'squat' | 'curl' | 'press';
 export type ExerciseStage = 'IDLE' | 'DOWN' | 'UP';
 export type ActiveSide = 'left' | 'right';
 export type SideMode = 'auto' | 'left' | 'right';

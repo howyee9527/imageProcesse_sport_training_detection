@@ -87,7 +87,7 @@ export const ExerciseSpecModal: React.FC<ExerciseSpecModalProps> = ({
         {/* 內容捲動區 */}
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
           {/* 快速切換動作預覽 */}
-          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-800 bg-slate-950/60 p-1.5">
+          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-800 bg-slate-950/60 p-1.5">
             <button
               type="button"
               onClick={() => onSelectExercise('squat')}
@@ -97,7 +97,7 @@ export const ExerciseSpecModal: React.FC<ExerciseSpecModalProps> = ({
                   : 'text-slate-300 hover:bg-slate-800'
               }`}
             >
-              [1] 深蹲 Squat 規格
+              [1] 深蹲 Squat
             </button>
             <button
               type="button"
@@ -108,7 +108,18 @@ export const ExerciseSpecModal: React.FC<ExerciseSpecModalProps> = ({
                   : 'text-slate-300 hover:bg-slate-800'
               }`}
             >
-              [2] 二頭肌彎舉 Curl 規格
+              [2] 彎舉 Curl
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectExercise('press')}
+              className={`rounded-xl py-2 text-xs font-bold transition ${
+                exerciseKey === 'press'
+                  ? 'bg-cyan-400 text-slate-950 shadow'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              [3] 肩推 Press
             </button>
           </div>
 

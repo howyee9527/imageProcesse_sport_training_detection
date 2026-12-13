@@ -92,6 +92,30 @@ export const CURL_WARNING_PRIORITY: Record<string, number> = {
 };
 
 // =============================================================================
+// 4-2. 過頭肩推（Overhead Press）必要關節與狀態機閾值（僅上半身，支援坐姿與半身）
+// =============================================================================
+export const PRESS_LEFT_IDS = [11, 13, 15, 23] as const; // 左：肩、肘、腕、髖
+export const PRESS_RIGHT_IDS = [12, 14, 16, 24] as const; // 右：肩、肘、腕、髖
+
+export const PRESS_READY_ELBOW_ANGLE = 100.0; // 預備姿態：手腕約在肩膀高度且肘角 < 100°
+export const PRESS_READY_WRIST_Y_RATIO = 0.75; // 預備姿態手腕與肩膀垂直距離上限（<= 0.75 * 上臂長）
+export const PRESS_TOP_ELBOW_ANGLE = 160.0; // 推舉達標：肩—肘—腕夾角 > 160°
+export const PRESS_TOP_WRIST_HEIGHT_RATIO = 0.8; // 推舉達標：手腕高於肩膀之垂直距離 > 0.8 * 上臂長
+export const PRESS_HALF_REP_ELBOW_ANGLE = 125.0; // 判斷曾向上推舉但未達 160° 即下放之半程門檻角
+export const PRESS_TORSO_MAX_ANGLE = 20.0; // 軀幹過度後仰代償上限（肩—髖與垂直線夾角 > 20°）
+export const PRESS_ALIGNMENT_X_RATIO = 0.35; // 頂點軌跡偏離：手腕與肩膀水平偏移 > 0.35 * 上臂長
+export const PRESS_MIN_HOLD_FRAMES = 3; // 狀態轉移與違規確認所需連續達標幀數
+export const PRESS_MIN_REP_DURATION_SEC = 1.1; // 單次肩推建議最短耗時
+
+/** 過頭肩推姿勢錯誤優先級：軀幹後仰代償 > 軌跡偏離 > 頂點未推直 > 節奏過快 */
+export const PRESS_WARNING_PRIORITY: Record<string, number> = {
+  PRESS_TORSO_LEAN: 1,
+  PRESS_ALIGNMENT: 2,
+  PRESS_INCOMPLETE: 3,
+  FAST_TEMPO_PRESS: 4,
+};
+
+// =============================================================================
 // 5. 關節點中英文對照與繁體中文警告／改善建議字典
 // =============================================================================
 export const LANDMARK_NAMES: Record<number, { zh: string; en: string }> = {
@@ -176,6 +200,36 @@ export const WARNINGS: Record<string, WarningItem> = {
     speechZh: '請讓上半身與手臂入鏡',
     adviceZh: '請確保單側肩、肘、腕與髖部完整出現在畫面內（半身或坐姿即可）。',
   },
+  PRESS_TORSO_LEAN: {
+    code: 'PRESS_TORSO_LEAN',
+    messageZh: '收緊核心，避免腰部後仰代償',
+    speechZh: '避免腰部後仰',
+    adviceZh: '推舉時請夾緊臀部與核心，保持肋骨下壓、軀幹垂直（傾角 ≤ 20°），勿挺腰代償。',
+  },
+  PRESS_ALIGNMENT: {
+    code: 'PRESS_ALIGNMENT',
+    messageZh: '保持垂直上推，手腕對齊肩膀',
+    speechZh: '手腕對齊肩膀',
+    adviceZh: '推舉至頂點時請將手腕穩定在肩膀正上方（水平偏移 ≤ 0.35 倍上臂長），避免前傾或外飄。',
+  },
+  PRESS_INCOMPLETE: {
+    code: 'PRESS_INCOMPLETE',
+    messageZh: '手臂請完全推直過頭',
+    speechZh: '手臂請推直過頭',
+    adviceZh: '向上推舉需使肘關節伸展超過 160° 且手腕明顯高於肩膀，再控制下放回肩部高度。',
+  },
+  FAST_TEMPO_PRESS: {
+    code: 'FAST_TEMPO_PRESS',
+    messageZh: '下放控制過快，請放慢離心節奏',
+    speechZh: '請放慢下放速度',
+    adviceZh: '請穩定控制重量下放回肩膀高度，單次肩推建議維持 1.5～3.5 秒完整張力。',
+  },
+  LOW_VIS_PRESS: {
+    code: 'LOW_VIS_PRESS',
+    messageZh: '請調整鏡頭距離（需拍到單側上半身與舉手高度）',
+    speechZh: '請讓上半身與舉手完整入鏡',
+    adviceZh: '請確保單側肩、肘、腕與髖部在舉手過頭時仍完整位於畫面內（坐姿半身即可）。',
+  },
 };
 
 // =============================================================================
@@ -222,6 +276,27 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
       { title: '軀幹後仰借力', trigger: '彎舉過程中軀幹傾角 > 20°', fix: '收緊核心保持身體直立，必要時降重' },
       { title: '彎舉高度不足', trigger: '僅彎至 45°～110° 即提前下放', fix: '完整收縮至 45° 以內（不予計數）' },
       { title: '離心失控過快', trigger: '單次動作耗時低於 1.1 秒', fix: '放慢下放速度以維持肌肉張力' },
+    ],
+  },
+  press: {
+    exerciseKey: 'press',
+    nameZh: '過頭肩推（Overhead Press）',
+    nameEn: 'Seated / Standing Overhead Press',
+    summaryZh: '訓練三角肌前中束、肱三頭肌與核心抗伸展穩定度；完整經歷「肩部預備 → 垂直推舉過頭 → 控制下放回肩」即計為 1 次有效動作。',
+    cameraSetupZh: '建議正面或微斜 45° 拍攝，僅需單側上半身「肩、肘、腕、髖」完整入鏡（支援坐姿與半身鏡頭，上方需預留手腕舉高空間）。',
+    coreJointsZh: ['肩關節 (11/12)', '肘關節 (13/14)', '腕關節 (15/16)', '髖關節 (23/24)'],
+    angleSpecs: [
+      { label: '起始預備姿態', target: '肘角 < 100°', detail: '手腕位於肩膀高度附近，連續維持 3 幀確認進入預備' },
+      { label: '頂點推舉達標', target: '肘角 > 160°', detail: '手臂完全推直過頭，且手腕高於肩膀 > 0.8 倍上臂長' },
+      { label: '核心抗後仰上限', target: '軀幹角 ≤ 20°', detail: '肩—髖連線相對垂直軸夾角，避免腰椎過度後仰代償' },
+      { label: '頂點垂直軌跡', target: '偏移 ≤ 0.35 上臂長', detail: '推至頂點時手腕應對齊肩膀正上方垂直線' },
+    ],
+    tempoSpecZh: '建議節奏 1.5～3.5 秒 / 次（垂直上推 1 秒、控制下放 2 秒；低於 1.1 秒將提示放慢控制）',
+    commonFaults: [
+      { title: '腰部後仰代償', trigger: '軀幹相對垂直軸傾角 > 20°', fix: '收緊腹肌與臀部，保持軀幹直立' },
+      { title: '推舉軌跡偏離', trigger: '頂點手腕與肩膀水平偏移 > 0.35 倍上臂長', fix: '保持垂直上推，手腕對齊肩膀上方' },
+      { title: '頂點未推直', trigger: '肘角未達 160° 即提前下放', fix: '手臂完全推直過頭後再下放（不予計數）' },
+      { title: '下放控制過快', trigger: '單次動作耗時低於 1.1 秒', fix: '慢速控制下放回肩膀高度' },
     ],
   },
 };

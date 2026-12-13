@@ -41,6 +41,7 @@ export const RepHistoryPanel: React.FC<RepHistoryPanelProps> = ({
   onSeekVideo,
 }) => {
   const isSquat = exerciseKey === 'squat';
+  const isPress = exerciseKey === 'press';
 
   const summary = useMemo(() => {
     const completed = records.filter((r) => r.isCompleted);
@@ -179,10 +180,12 @@ export const RepHistoryPanel: React.FC<RepHistoryPanelProps> = ({
 
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-300">
                   <span>
-                    {isSquat ? '最低膝角' : '最緊肘角'}：{rec.peakPrimaryAngle.toFixed(0)}°
+                    {isSquat ? '最低膝角' : isPress ? '最直肘角' : '最緊肘角'}：
+                    {rec.peakPrimaryAngle.toFixed(0)}°
                   </span>
                   <span>
-                    {isSquat ? '最大軀幹傾角' : '最大大臂擺角'}：{rec.maxSecondaryAngle.toFixed(0)}°
+                    {isSquat || isPress ? '最大軀幹傾角' : '最大大臂擺角'}：
+                    {rec.maxSecondaryAngle.toFixed(0)}°
                   </span>
                 </div>
 

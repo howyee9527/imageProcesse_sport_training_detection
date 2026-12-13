@@ -11,6 +11,8 @@ import React from 'react';
 import {
   CURL_EXTEND_ANGLE,
   CURL_FLEX_ANGLE,
+  PRESS_READY_ELBOW_ANGLE,
+  PRESS_TOP_ELBOW_ANGLE,
   SQUAT_BOTTOM_ANGLE,
   SQUAT_STAND_ANGLE,
 } from '../config/constants';
@@ -35,10 +37,29 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
   const plotH = height - padTop - padBottom;
 
   const isSquat = exerciseKey === 'squat';
-  const highThresh = isSquat ? SQUAT_STAND_ANGLE : CURL_EXTEND_ANGLE;
-  const lowThresh = isSquat ? SQUAT_BOTTOM_ANGLE : CURL_FLEX_ANGLE;
+  const isPress = exerciseKey === 'press';
+  const highThresh = isSquat
+    ? SQUAT_STAND_ANGLE
+    : isPress
+      ? PRESS_TOP_ELBOW_ANGLE
+      : CURL_EXTEND_ANGLE;
+  const lowThresh = isSquat
+    ? SQUAT_BOTTOM_ANGLE
+    : isPress
+      ? PRESS_READY_ELBOW_ANGLE
+      : CURL_FLEX_ANGLE;
+  const highLabel = isSquat
+    ? `站立 ${highThresh}°`
+    : isPress
+      ? `推直達標 ${highThresh}°`
+      : `伸直 ${highThresh}°`;
+  const lowLabel = isSquat
+    ? `達標閾值 ${lowThresh}°`
+    : isPress
+      ? `起始預備 ${lowThresh}°`
+      : `達標閾值 ${lowThresh}°`;
   const primaryLabel = isSquat ? '膝關節角' : '肘關節角';
-  const secondaryLabel = isSquat ? '軀幹傾角' : '大臂擺角';
+  const secondaryLabel = isSquat ? '軀幹傾角' : isPress ? '軀幹傾角' : '大臂擺角';
 
   const toY = (deg: number) => {
     const clamped = Math.max(0, Math.min(180, deg));
@@ -127,7 +148,7 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
           textAnchor="end"
           className="fill-emerald-400/80 text-[9px]"
         >
-          伸直/站立 {highThresh}°
+          {highLabel}
         </text>
 
         <line
@@ -145,7 +166,7 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
           textAnchor="end"
           className="fill-cyan-400/90 text-[9px]"
         >
-          達標閾值 {lowThresh}°
+          {lowLabel}
         </text>
 
         {/* 輔助角曲線 */}

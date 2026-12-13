@@ -112,8 +112,10 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isSquat = exerciseKey === 'squat';
+  const isCurl = exerciseKey === 'curl';
+  const isPress = exerciseKey === 'press';
   const primaryName = isSquat ? '膝關節夾角' : '肘關節夾角';
-  const secondaryName = isSquat ? '軀幹前傾角' : '大臂穩定角';
+  const secondaryName = isSquat ? '軀幹前傾角' : isPress ? '軀幹直立角' : '大臂穩定角';
 
   const visDiff = metrics.preprocCoreVis - metrics.rawCoreVis;
   const visDiffPct = (visDiff * 100).toFixed(1);
@@ -165,7 +167,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
       </div>
 
       {/* 動作切換與側邊模式選取 */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-800/90 bg-slate-900/60 p-1.5">
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-800/90 bg-slate-900/60 p-1.5">
         <button
           type="button"
           onClick={() => onSelectExercise('squat')}
@@ -175,18 +177,29 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
               : 'text-slate-300 hover:bg-slate-800/70'
           }`}
         >
-          [1] 深蹲 Squat
+          [1] 深蹲
         </button>
         <button
           type="button"
           onClick={() => onSelectExercise('curl')}
           className={`rounded-xl py-2 text-xs font-bold transition ${
-            !isSquat
+            isCurl
               ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/20'
               : 'text-slate-300 hover:bg-slate-800/70'
           }`}
         >
-          [2] 二頭肌彎舉 Curl
+          [2] 彎舉
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectExercise('press')}
+          className={`rounded-xl py-2 text-xs font-bold transition ${
+            isPress
+              ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/20'
+              : 'text-slate-300 hover:bg-slate-800/70'
+          }`}
+        >
+          [3] 肩推
         </button>
       </div>
 
@@ -240,7 +253,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
         </div>
 
         {/* 彎舉模式專屬 SDD 5.5 計數時機切換 */}
-        {!isSquat && (
+        {isCurl && (
           <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-1.5 text-[11px]">
             <span className="text-slate-400">計數時機（SDD 5.5）</span>
             <button
@@ -254,7 +267,7 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
         )}
 
         {/* 角度指標格 */}
-        <div className={`mt-3 grid gap-2 ${!isSquat ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        <div className={`mt-3 grid gap-2 ${isCurl || isPress ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
             <div className="text-[11px] text-slate-400">{primaryName}</div>
             <div className="mt-0.5 font-mono text-xl font-bold text-cyan-300 tabular-nums">
@@ -267,13 +280,23 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
               {feedback.secondaryAngle !== null ? `${feedback.secondaryAngle.toFixed(1)}°` : '-- °'}
             </div>
           </div>
-          {!isSquat && (
+          {isCurl && (
             <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
               <div className="text-[11px] text-slate-400">軀幹直立角</div>
               <div className="mt-0.5 font-mono text-xl font-bold text-emerald-300 tabular-nums">
                 {feedback.extraAngle !== null && feedback.extraAngle !== undefined
                   ? `${feedback.extraAngle.toFixed(1)}°`
                   : '-- °'}
+              </div>
+            </div>
+          )}
+          {isPress && (
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
+              <div className="text-[11px] text-slate-400">腕肩水平偏移</div>
+              <div className="mt-0.5 font-mono text-xl font-bold text-emerald-300 tabular-nums">
+                {feedback.extraAngle !== null && feedback.extraAngle !== undefined
+                  ? `${feedback.extraAngle.toFixed(0)}%`
+                  : '-- %'}
               </div>
             </div>
           )}
@@ -313,7 +336,13 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           ) : feedback.stage === 'IDLE' ? (
             <>
               <Activity className="h-4 w-4 shrink-0 text-amber-400" />
-              <span>{isSquat ? '請站直面對或側對鏡頭準備開始' : '請自然伸直手臂準備開始'}</span>
+              <span>
+                {isSquat
+                  ? '請站直面對或側對鏡頭準備開始'
+                  : isPress
+                    ? '請舉手至肩膀高度預備開始'
+                    : '請自然伸直手臂準備開始'}
+              </span>
             </>
           ) : (
             <>
