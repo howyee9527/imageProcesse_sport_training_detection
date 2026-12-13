@@ -13,17 +13,19 @@
 import {
   EPSILON,
   MIN_LANDMARK_VISIBILITY,
-  PRESS_ALIGNMENT_X_RATIO,
   PRESS_HALF_REP_ELBOW_ANGLE,
   PRESS_LEFT_IDS,
   PRESS_MIN_HOLD_FRAMES,
   PRESS_MIN_REP_DURATION_SEC,
   PRESS_READY_ELBOW_ANGLE,
+  PRESS_READY_UPPER_ARM_MAX_ANGLE,
   PRESS_READY_WRIST_Y_RATIO,
   PRESS_RIGHT_IDS,
   PRESS_TOP_ELBOW_ANGLE,
+  PRESS_TOP_UPPER_ARM_MIN_ANGLE,
   PRESS_TOP_WRIST_HEIGHT_RATIO,
   PRESS_TORSO_MAX_ANGLE,
+  PRESS_VERTICAL_SLOPE_MAX_RATIO,
   PRESS_WARNING_PRIORITY,
   WARNINGS,
 } from '../config/constants';
@@ -121,7 +123,7 @@ export class OverheadPressAnalyzer extends BaseExercise {
       return `推舉過程軀幹傾角達 ${maxTorsoLean.toFixed(0)}°（建議 ≤ ${PRESS_TORSO_MAX_ANGLE}°）。${WARNINGS.PRESS_TORSO_LEAN.adviceZh}`;
     }
     if (primaryCode === WARNINGS.PRESS_ALIGNMENT.code) {
-      return `頂點手腕水平偏移達 ${maxAlignmentRatio.toFixed(2)} 倍上臂長（建議 ≤ ${PRESS_ALIGNMENT_X_RATIO}）。${WARNINGS.PRESS_ALIGNMENT.adviceZh}`;
+      return `推舉頂點垂直度偏移過大（水平/垂直比 ${maxAlignmentRatio.toFixed(2)}，建議 < ${PRESS_VERTICAL_SLOPE_MAX_RATIO}）。${WARNINGS.PRESS_ALIGNMENT.adviceZh}`;
     }
     if (primaryCode === WARNINGS.FAST_TEMPO_PRESS.code) {
       return `單次耗時僅 ${durationSec.toFixed(1)} 秒偏快。${WARNINGS.FAST_TEMPO_PRESS.adviceZh}`;
@@ -167,28 +169,41 @@ export class OverheadPressAnalyzer extends BaseExercise {
     const hip = landmarks[hipId];
     const isHipVisible = Boolean(hip && hip.visibility > MIN_LANDMARK_VISIBILITY);
 
-    // 1. 計算主要角（肘關節夾角）、可選輔助角（髖部可見度 > 0.5 時才計算軀幹垂直傾角）與上臂幾何尺度
+    // 1. 計算主要角（肘關節夾角）、大臂抬舉角（肩—肘向量與向下垂直線夾角）、可選軀幹傾角與上臂幾何尺度
     const elbowAngle = calculateAngle(shoulder, elbow, wrist);
+    const upperArmElevationAngle = calculateVerticalAngle(shoulder, elbow, false);
     const torsoAngle = isHipVisible ? calculateVerticalAngle(hip, shoulder, true) : null;
     const upperArmLen = Math.max(EPSILON, Math.hypot(elbow.x - shoulder.x, elbow.y - shoulder.y));
 
     // Canvas Y 軸向下：手腕高於肩膀時 (shoulder.y - wrist.y) 為正值
     const wristAboveShoulderPx = shoulder.y - wrist.y;
     const wristShoulderYDist = Math.abs(wrist.y - shoulder.y);
-    const wristShoulderXOffsetRatio = Math.abs(wrist.x - shoulder.x) / upperArmLen;
+    const wristShoulderXDiff = Math.abs(wrist.x - shoulder.x);
+    const isVerticalAligned =
+      wristAboveShoulderPx > EPSILON &&
+      wristShoulderXDiff < PRESS_VERTICAL_SLOPE_MAX_RATIO * wristAboveShoulderPx;
+    const verticalSlopeRatio =
+      wristAboveShoulderPx > EPSILON ? wristShoulderXDiff / wristAboveShoulderPx : 0;
 
+    // 起始/下放重置條件：肩—肘—腕 < 95° 且大臂抬舉角 < 60° 且手腕降回肩高附近
     const isReadyPose =
       elbowAngle < PRESS_READY_ELBOW_ANGLE &&
+      upperArmElevationAngle < PRESS_READY_UPPER_ARM_MAX_ANGLE &&
       wristShoulderYDist <= upperArmLen * PRESS_READY_WRIST_Y_RATIO;
 
+    // 頂點達標條件：肩—肘—腕 > 160°、大臂抬舉角 > 150°、手腕高於肩膀 > 0.8 上臂長，且符合垂直度（嚴防斜舉卡視角）
     const isTopPose =
       elbowAngle > PRESS_TOP_ELBOW_ANGLE &&
-      wristAboveShoulderPx > upperArmLen * PRESS_TOP_WRIST_HEIGHT_RATIO;
+      upperArmElevationAngle > PRESS_TOP_UPPER_ARM_MIN_ANGLE &&
+      wristAboveShoulderPx > upperArmLen * PRESS_TOP_WRIST_HEIGHT_RATIO &&
+      isVerticalAligned;
 
-    // 2. 計算推舉完成進度百分比：100° -> 0%, 160° -> 100%
-    const angleSpan = Math.max(EPSILON, PRESS_TOP_ELBOW_ANGLE - PRESS_READY_ELBOW_ANGLE);
-    const rawProgress = ((elbowAngle - PRESS_READY_ELBOW_ANGLE) / angleSpan) * 100.0;
-    const progress = Math.max(0.0, Math.min(100.0, rawProgress));
+    // 2. 計算推舉完成進度百分比（以肘角 95°~160° 與大臂抬舉角 60°~150° 取較保守者，確保雙重同步）
+    const elbowSpan = Math.max(EPSILON, PRESS_TOP_ELBOW_ANGLE - PRESS_READY_ELBOW_ANGLE);
+    const elbowProgress = ((elbowAngle - PRESS_READY_ELBOW_ANGLE) / elbowSpan) * 100.0;
+    const armSpan = Math.max(EPSILON, PRESS_TOP_UPPER_ARM_MIN_ANGLE - PRESS_READY_UPPER_ARM_MAX_ANGLE);
+    const armProgress = ((upperArmElevationAngle - PRESS_READY_UPPER_ARM_MAX_ANGLE) / armSpan) * 100.0;
+    const progress = Math.max(0.0, Math.min(100.0, Math.min(elbowProgress, armProgress)));
 
     // 3. 追蹤動作期間極值
     const isActivelyPressing =
@@ -223,18 +238,15 @@ export class OverheadPressAnalyzer extends BaseExercise {
       segmentsByCode[WARNINGS.PRESS_TORSO_LEAN.code] = [[shoulderId, hipId]];
     }
 
-    // 5. 推舉軌跡偏離檢測（頂點階段手腕與肩膀水平偏移 > 0.35 * 上臂長）
-    const isNearTop =
-      this.stage === 'UP' ||
-      (this.stage === 'DOWN' &&
-        elbowAngle > PRESS_TOP_ELBOW_ANGLE &&
-        wristAboveShoulderPx > upperArmLen * 0.5);
+    // 5. 防斜舉/卡視角垂直度檢查：手肘已伸直但水平偏移過大 (|ΔX| >= 0.45 * ΔY) 時禁止達標並標紅警示
+    const isExtendedAboveShoulder =
+      elbowAngle > PRESS_TOP_ELBOW_ANGLE && wristAboveShoulderPx > upperArmLen * 0.35;
 
-    if (isNearTop) {
-      this.repMaxAlignmentRatio = Math.max(this.repMaxAlignmentRatio, wristShoulderXOffsetRatio);
+    if (isExtendedAboveShoulder) {
+      this.repMaxAlignmentRatio = Math.max(this.repMaxAlignmentRatio, verticalSlopeRatio);
     }
 
-    if (isNearTop && wristShoulderXOffsetRatio > PRESS_ALIGNMENT_X_RATIO) {
+    if (isExtendedAboveShoulder && !isVerticalAligned) {
       this.alignmentHold += 1;
     } else {
       this.alignmentHold = 0;
@@ -388,8 +400,8 @@ export class OverheadPressAnalyzer extends BaseExercise {
       repCount: this.repCount,
       stage: this.stage,
       primaryAngle: elbowAngle,
-      secondaryAngle: torsoAngle,
-      extraAngle: Number((wristShoulderXOffsetRatio * 100).toFixed(0)),
+      secondaryAngle: torsoAngle ?? upperArmElevationAngle,
+      extraAngle: Number((verticalSlopeRatio * 100).toFixed(0)),
       progress,
       isFormValid,
       warnings,

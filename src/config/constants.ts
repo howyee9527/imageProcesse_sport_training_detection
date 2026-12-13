@@ -97,13 +97,15 @@ export const CURL_WARNING_PRIORITY: Record<string, number> = {
 export const PRESS_LEFT_IDS = [11, 13, 15] as const; // 左：肩、肘、腕（髖 23 為可選）
 export const PRESS_RIGHT_IDS = [12, 14, 16] as const; // 右：肩、肘、腕（髖 24 為可選）
 
-export const PRESS_READY_ELBOW_ANGLE = 100.0; // 預備姿態：手腕約在肩膀高度且肘角 < 100°
+export const PRESS_READY_ELBOW_ANGLE = 95.0; // 起始/下放重置：肩—肘—腕夾角 < 95°
+export const PRESS_READY_UPPER_ARM_MAX_ANGLE = 60.0; // 起始/下放重置：大臂抬舉角（相對垂直向下）< 60°
 export const PRESS_READY_WRIST_Y_RATIO = 0.75; // 預備姿態手腕與肩膀垂直距離上限（<= 0.75 * 上臂長）
 export const PRESS_TOP_ELBOW_ANGLE = 160.0; // 推舉達標：肩—肘—腕夾角 > 160°
+export const PRESS_TOP_UPPER_ARM_MIN_ANGLE = 150.0; // 推舉達標：大臂抬舉角（相對垂直向下）> 150°
 export const PRESS_TOP_WRIST_HEIGHT_RATIO = 0.8; // 推舉達標：手腕高於肩膀之垂直距離 > 0.8 * 上臂長
+export const PRESS_VERTICAL_SLOPE_MAX_RATIO = 0.45; // 防斜舉垂直度：|wrist.x - shoulder.x| < 0.45 * (shoulder.y - wrist.y)
 export const PRESS_HALF_REP_ELBOW_ANGLE = 125.0; // 判斷曾向上推舉但未達 160° 即下放之半程門檻角
 export const PRESS_TORSO_MAX_ANGLE = 20.0; // 軀幹過度後仰代償上限（肩—髖與垂直線夾角 > 20°）
-export const PRESS_ALIGNMENT_X_RATIO = 0.35; // 頂點軌跡偏離：手腕與肩膀水平偏移 > 0.35 * 上臂長
 export const PRESS_MIN_HOLD_FRAMES = 3; // 狀態轉移與違規確認所需連續達標幀數
 export const PRESS_MIN_REP_DURATION_SEC = 1.1; // 單次肩推建議最短耗時
 
@@ -208,9 +210,9 @@ export const WARNINGS: Record<string, WarningItem> = {
   },
   PRESS_ALIGNMENT: {
     code: 'PRESS_ALIGNMENT',
-    messageZh: '保持垂直上推，手腕對齊肩膀',
-    speechZh: '手腕對齊肩膀',
-    adviceZh: '推舉至頂點時請將手腕穩定在肩膀正上方（水平偏移 ≤ 0.35 倍上臂長），避免前傾或外飄。',
+    messageZh: '手臂請垂直向上推舉，勿往前斜舉',
+    speechZh: '請垂直上推，勿往前斜舉',
+    adviceZh: '推至頂點時請將手臂垂直向上推過頭頂（|水平偏移| < 0.45 倍垂直高度差），勿往前斜舉或外飄。',
   },
   PRESS_INCOMPLETE: {
     code: 'PRESS_INCOMPLETE',
@@ -286,16 +288,16 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     cameraSetupZh: '建議正面或微斜 45° 拍攝，僅需單側「肩、肘、腕」入鏡即可運作（近距離坐姿亦可，上方需預留舉高空間；若髖部入鏡將同步檢測後仰）。',
     coreJointsZh: ['肩關節 (11/12)', '肘關節 (13/14)', '腕關節 (15/16)', '髖關節 (23/24 可選)'],
     angleSpecs: [
-      { label: '起始預備姿態', target: '肘角 < 100°', detail: '手腕位於肩膀高度附近，連續維持 3 幀確認進入預備' },
-      { label: '頂點推舉達標', target: '肘角 > 160°', detail: '手臂完全推直過頭，且手腕高於肩膀 > 0.8 倍上臂長' },
-      { label: '核心抗後仰上限', target: '軀幹角 ≤ 20°', detail: '肩—髖連線相對垂直軸夾角，避免腰椎過度後仰代償' },
-      { label: '頂點垂直軌跡', target: '偏移 ≤ 0.35 上臂長', detail: '推至頂點時手腕應對齊肩膀正上方垂直線' },
+      { label: '起始／下放重置門檻', target: '肘角 < 95° 且大臂 < 60°', detail: '手肘確實降回肩膀以下且手腕接近肩高，連續 3 幀重置' },
+      { label: '頂點推舉雙重達標', target: '肘角 > 160° 且大臂 > 150°', detail: '手臂完全推直過頭，且手腕高於肩膀 > 0.8 倍上臂長' },
+      { label: '防斜舉垂直度規範', target: '|ΔX| < 0.45 × ΔY', detail: '手腕相對肩膀水平偏移須小於垂直高度差 45%，嚴防斜舉卡視角' },
+      { label: '核心抗後仰上限', target: '軀幹角 ≤ 20°', detail: '肩—髖連線相對垂直軸夾角（髖部入鏡時自動啟用）' },
     ],
     tempoSpecZh: '建議節奏 1.5～3.5 秒 / 次（垂直上推 1 秒、控制下放 2 秒；低於 1.1 秒將提示放慢控制）',
     commonFaults: [
+      { title: '往前斜舉代償', trigger: '手肘伸直但 |ΔX| ≥ 0.45 × (肩Y - 腕Y)', fix: '手臂垂直向上推過頭頂，勿往前斜舉（不予計數）' },
       { title: '腰部後仰代償', trigger: '軀幹相對垂直軸傾角 > 20°', fix: '收緊腹肌與臀部，保持軀幹直立' },
-      { title: '推舉軌跡偏離', trigger: '頂點手腕與肩膀水平偏移 > 0.35 倍上臂長', fix: '保持垂直上推，手腕對齊肩膀上方' },
-      { title: '頂點未推直', trigger: '肘角未達 160° 即提前下放', fix: '手臂完全推直過頭後再下放（不予計數）' },
+      { title: '頂點未推直', trigger: '肘角未達 160° 或大臂未達 150° 即下放', fix: '手臂完全推直過頭後再下放（不予計數）' },
       { title: '下放控制過快', trigger: '單次動作耗時低於 1.1 秒', fix: '慢速控制下放回肩膀高度' },
     ],
   },
