@@ -1,10 +1,8 @@
 /**
- * 手機端（窄螢幕 < 1024px）專屬全螢幕 App 質感懸浮介面（MobileOverlayHUD）。
+ * 手機端（窄螢幕 < 1024px）專屬全螢幕運動 App 懸浮介面（MobileOverlayHUD）。
  *
- * 支援：
- * - 動作模式切換、標準動作規格重開按鈕、本地影片上傳/切回即時鏡頭
- * - 前後鏡頭切換、語音教練、Before/After 分割滑桿、截圖與 CSV 錄製
- * - 最新動作紀錄與即時改善建議浮動卡片（可點擊展開完整紀錄列表）
+ * 風格：霧面碳黑（#0A0A0B / #141416）+ 運動萊姆黃（#D4FF00）+ 珊瑚紅（#FF453A）
+ * + Barlow Condensed 運動競技等寬數字。
  */
 
 import React, { useRef, useState } from 'react';
@@ -17,6 +15,7 @@ import {
   Film,
   Flag,
   FlipHorizontal2,
+  FlaskConical,
   Lightbulb,
   RotateCcw,
   SlidersHorizontal,
@@ -57,6 +56,18 @@ interface MobileOverlayHUDProps {
   onToggleLogging: () => void;
 }
 
+function getMobileStageText(feedback: ExerciseFeedback): string {
+  const sideZh = feedback.activeSide === 'left' ? '左側' : '右側';
+  if (feedback.stage === 'IDLE') return `準備就緒 · ${sideZh}`;
+  if (feedback.exerciseKey === 'squat') {
+    return feedback.stage === 'DOWN' ? `底部鎖定 · ${sideZh}` : `站立預備 · ${sideZh}`;
+  }
+  if (feedback.exerciseKey === 'press') {
+    return feedback.stage === 'UP' ? `頂點鎖定 · ${sideZh}` : `肩部預備 · ${sideZh}`;
+  }
+  return feedback.stage === 'UP' ? `頂峰收縮 · ${sideZh}` : `伸直預備 · ${sideZh}`;
+}
+
 export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
   exerciseKey,
   feedback,
@@ -82,6 +93,7 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [showAdviceHistory, setShowAdviceHistory] = useState(false);
+  const [showLabDrawer, setShowLabDrawer] = useState(false);
 
   const isSquat = exerciseKey === 'squat';
   const isCurl = exerciseKey === 'curl';
@@ -93,17 +105,16 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-3 pb-5 lg:hidden">
-      {/* 頂部導覽與快捷操作列 */}
+      {/* 頂部導覽與精簡操作列 */}
       <div className="pointer-events-auto flex flex-col gap-2 pt-7">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex rounded-full border border-slate-700/80 bg-slate-950/75 p-1 backdrop-blur-md">
+          {/* 乾淨膠囊動作切換器 */}
+          <div className="flex rounded-full bg-[#0A0A0B]/80 p-1 backdrop-blur-md">
             <button
               type="button"
               onClick={() => onSelectExercise('squat')}
-              className={`rounded-full px-2.5 py-1.5 text-xs font-bold transition ${
-                isSquat
-                  ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/30'
-                  : 'text-slate-300 hover:text-white'
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                isSquat ? 'bg-[#D4FF00] text-[#0A0A0B]' : 'text-zinc-300 hover:text-white'
               }`}
             >
               深蹲
@@ -111,10 +122,8 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
             <button
               type="button"
               onClick={() => onSelectExercise('curl')}
-              className={`rounded-full px-2.5 py-1.5 text-xs font-bold transition ${
-                isCurl
-                  ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/30'
-                  : 'text-slate-300 hover:text-white'
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                isCurl ? 'bg-[#D4FF00] text-[#0A0A0B]' : 'text-zinc-300 hover:text-white'
               }`}
             >
               彎舉
@@ -122,10 +131,8 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
             <button
               type="button"
               onClick={() => onSelectExercise('press')}
-              className={`rounded-full px-2.5 py-1.5 text-xs font-bold transition ${
-                isPress
-                  ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/30'
-                  : 'text-slate-300 hover:text-white'
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                isPress ? 'bg-[#D4FF00] text-[#0A0A0B]' : 'text-zinc-300 hover:text-white'
               }`}
             >
               肩推
@@ -136,33 +143,18 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
             <button
               type="button"
               onClick={onOpenSpecModal}
-              title="標準動作規格說明"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-cyan-400/60 bg-cyan-500/20 text-cyan-200 backdrop-blur-md active:scale-95"
+              title="動作要領指南"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0A0A0B]/80 text-zinc-200 backdrop-blur-md active:scale-95"
             >
               <BookOpen className="h-4 w-4" />
             </button>
 
             <button
               type="button"
-              onClick={hasUploadedVideo ? onUseLiveCamera : () => fileInputRef.current?.click()}
-              title={hasUploadedVideo ? '切回即時攝影機' : '載入本地測試影片'}
-              className={`flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md active:scale-95 ${
-                hasUploadedVideo
-                  ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
-                  : 'border-slate-700 bg-slate-900/75 text-slate-200'
-              }`}
-            >
-              {hasUploadedVideo ? <Video className="h-4 w-4" /> : <Film className="h-4 w-4" />}
-            </button>
-
-            <button
-              type="button"
               onClick={onToggleVoice}
               title="切換中文語音教練"
-              className={`flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition ${
-                voiceEnabled
-                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
-                  : 'border-slate-700 bg-slate-900/75 text-slate-400'
+              className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition ${
+                voiceEnabled ? 'bg-[#1C1C1F]/90 text-[#D4FF00]' : 'bg-[#0A0A0B]/80 text-zinc-500'
               }`}
             >
               {voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
@@ -172,106 +164,115 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
               type="button"
               onClick={onToggleCameraFacing}
               title="切換前 / 後鏡頭"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-700 bg-slate-900/75 text-slate-100 backdrop-blur-md active:scale-95"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0A0A0B]/80 text-white backdrop-blur-md active:scale-95"
             >
               <FlipHorizontal2 className="h-4 w-4" />
             </button>
 
             <button
               type="button"
-              onClick={onSnapshot}
-              title="下載當前骨架對比截圖"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-700 bg-slate-900/75 text-cyan-300 backdrop-blur-md active:scale-95"
-            >
-              <Camera className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="video/*"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) onUploadVideo(file);
-            e.target.value = '';
-          }}
-        />
-
-        {/* 次排輕量實驗工具列 */}
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onToggleAllPreprocess}
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold backdrop-blur-md transition ${
-                preprocOn
-                  ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
-                  : 'border-slate-700 bg-slate-900/70 text-slate-400'
+              onClick={() => setShowLabDrawer((v) => !v)}
+              title="展開 / 收合 CV Lab 實驗工具"
+              className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition ${
+                showLabDrawer ? 'bg-[#D4FF00] text-[#0A0A0B]' : 'bg-[#0A0A0B]/80 text-zinc-200'
               }`}
             >
-              <Sparkles className="h-3 w-3" />
-              {preprocOn ? '前處理 ON' : '原圖 RAW'}
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleSplitView}
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold backdrop-blur-md transition ${
-                preprocessConfig.splitView
-                  ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-700 bg-slate-900/70 text-slate-300'
-              }`}
-            >
-              <SlidersHorizontal className="h-3 w-3" />
-              對比滑桿
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleLogging}
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold backdrop-blur-md transition ${
-                isLogging
-                  ? 'border-red-400 bg-red-500/30 text-red-100'
-                  : 'border-slate-700 bg-slate-900/70 text-slate-300'
-              }`}
-            >
-              <Download className="h-3 w-3" />
-              {isLogging ? `匯出 (${loggedCount})` : 'CSV'}
-            </button>
-
-            <button
-              type="button"
-              onClick={onFinishWorkout}
-              className="flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-200 backdrop-blur-md active:scale-95"
-            >
-              <Flag className="h-3 w-3" />
-              結束
+              <FlaskConical className="h-4 w-4" />
             </button>
           </div>
 
-          <span className="rounded-full bg-slate-950/75 px-2.5 py-1 font-mono text-slate-300 backdrop-blur-md">
-            {metrics.fps.toFixed(0)} FPS
-          </span>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="video/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onUploadVideo(file);
+              e.target.value = '';
+            }}
+          />
         </div>
+
+        {/* 可收合 CV Lab 輕量工具列 */}
+        {showLabDrawer && (
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl bg-[#141416]/90 p-2 text-[11px] backdrop-blur-xl">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onToggleAllPreprocess}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold transition ${
+                  preprocOn ? 'bg-[#D4FF00] text-[#0A0A0B]' : 'bg-[#1C1C1F] text-zinc-400'
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+                {preprocOn ? 'CLAHE 開啟' : '原圖 RAW'}
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleSplitView}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold transition ${
+                  preprocessConfig.splitView
+                    ? 'bg-white text-[#0A0A0B]'
+                    : 'bg-[#1C1C1F] text-zinc-300'
+                }`}
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                對比滑桿
+              </button>
+
+              <button
+                type="button"
+                onClick={hasUploadedVideo ? onUseLiveCamera : () => fileInputRef.current?.click()}
+                className="flex items-center gap-1 rounded-full bg-[#1C1C1F] px-2.5 py-1 font-semibold text-zinc-200"
+              >
+                {hasUploadedVideo ? <Video className="h-3 w-3" /> : <Film className="h-3 w-3" />}
+                {hasUploadedVideo ? '切回鏡頭' : '測試影片'}
+              </button>
+
+              <button
+                type="button"
+                onClick={onSnapshot}
+                className="flex items-center gap-1 rounded-full bg-[#1C1C1F] px-2.5 py-1 font-semibold text-zinc-200"
+              >
+                <Camera className="h-3 w-3" />
+                截圖
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleLogging}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold transition ${
+                  isLogging ? 'bg-[#FF453A] text-white' : 'bg-[#1C1C1F] text-zinc-200'
+                }`}
+              >
+                <Download className="h-3 w-3" />
+                {isLogging ? `匯出 (${loggedCount})` : 'CSV'}
+              </button>
+            </div>
+
+            <span className="font-display text-xs font-bold text-[#D4FF00]">
+              {metrics.fps.toFixed(0)} FPS
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* 底部區域：最新動作改善建議膠囊 + 大字體計數卡片 */}
+      {/* 底部區域：最新教練建議膠囊 + 大字體懸浮運動卡片 */}
       <div className="pointer-events-auto flex flex-col gap-2">
         {latestRep && (
-          <div className="rounded-2xl border border-cyan-500/35 bg-slate-950/85 px-3 py-2 text-xs backdrop-blur-xl">
+          <div className="rounded-2xl bg-[#141416]/90 px-3.5 py-2.5 text-xs backdrop-blur-xl">
             <button
               type="button"
               onClick={() => setShowAdviceHistory((v) => !v)}
               className="flex w-full items-center justify-between gap-2 text-left"
             >
-              <span className="flex items-center gap-1.5 font-bold text-cyan-300">
-                <Lightbulb className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-                {latestRep.isCompleted ? `第 ${latestRep.repNumber} 下建議` : '半程未達標建議'}
+              <span className="flex items-center gap-1.5 font-semibold text-white">
+                <Lightbulb className="h-3.5 w-3.5 shrink-0 text-[#D4FF00]" />
+                {latestRep.isCompleted ? `第 ${latestRep.repNumber} 下回饋` : '半程未達標'}
               </span>
-              <span className="flex items-center gap-1 text-[10px] text-slate-400">
+              <span className="flex items-center gap-1 text-[10px] text-zinc-400">
                 共 {repRecords.length} 筆
                 {showAdviceHistory ? (
                   <ChevronDown className="h-3.5 w-3.5" />
@@ -280,13 +281,13 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
                 )}
               </span>
             </button>
-            <p className="mt-1 text-[11px] leading-snug text-slate-200">{latestRep.adviceZh}</p>
+            <p className="mt-1 text-[11px] leading-snug text-zinc-300">{latestRep.adviceZh}</p>
 
             {showAdviceHistory && repRecords.length > 1 && (
-              <div className="mt-2 max-h-28 space-y-1.5 overflow-y-auto border-t border-slate-800 pt-2">
+              <div className="mt-2 max-h-28 space-y-1.5 overflow-y-auto border-t border-white/5 pt-2">
                 {repRecords.slice(1, 6).map((rec) => (
-                  <div key={rec.id} className="text-[10px] text-slate-300">
-                    <span className="font-bold text-cyan-300">
+                  <div key={rec.id} className="text-[10px] text-zinc-400">
+                    <span className="font-semibold text-[#D4FF00]">
                       {rec.isCompleted ? `#${rec.repNumber}` : '半程'}
                     </span>{' '}
                     ({rec.peakPrimaryAngle.toFixed(0)}° / {rec.durationSec.toFixed(1)}s)：
@@ -298,38 +299,40 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
           </div>
         )}
 
-        <div className="rounded-3xl border border-slate-700/80 bg-slate-950/80 p-4 shadow-2xl backdrop-blur-xl">
+        <div className="rounded-3xl bg-[#141416]/92 p-4 backdrop-blur-xl">
           <div className="flex items-center justify-between">
             <div className="flex items-baseline gap-2.5">
-              <span className="text-5xl font-black tracking-tight text-white tabular-nums">
+              <span className="font-display text-6xl font-extrabold leading-none tracking-tight text-white">
                 {feedback.repCount}
               </span>
               <div className="flex flex-col">
-                <span className="text-xs font-bold text-cyan-300">完成次數</span>
+                <span className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  REPS
+                </span>
                 <span
-                  className={`text-[11px] font-semibold ${
-                    feedback.stage === 'IDLE'
-                      ? 'text-amber-300'
-                      : feedback.isFormValid
-                        ? 'text-emerald-400'
-                        : 'text-red-400'
+                  className={`mt-0.5 text-[11px] font-semibold ${
+                    feedback.warnings.length > 0
+                      ? 'text-[#FF453A]'
+                      : feedback.stage === 'IDLE'
+                        ? 'text-zinc-400'
+                        : 'text-[#D4FF00]'
                   }`}
                 >
-                  狀態：{feedback.stage}
+                  {getMobileStageText(feedback)}
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-3 text-right">
               <div>
-                <div className="text-[11px] text-slate-400">{primaryLabel}</div>
-                <div className="font-mono text-lg font-bold text-slate-100 tabular-nums">
+                <div className="text-[10px] text-zinc-500">{primaryLabel}</div>
+                <div className="font-display text-2xl font-bold leading-tight text-white">
                   {feedback.primaryAngle !== null ? `${feedback.primaryAngle.toFixed(0)}°` : '--'}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">{secondaryLabel}</div>
-                <div className="font-mono text-base font-semibold text-slate-300 tabular-nums">
+                <div className="text-[10px] text-zinc-500">{secondaryLabel}</div>
+                <div className="font-display text-xl font-semibold leading-tight text-zinc-300">
                   {feedback.secondaryAngle !== null ? `${feedback.secondaryAngle.toFixed(0)}°` : '--'}
                 </div>
               </div>
@@ -337,41 +340,51 @@ export const MobileOverlayHUD: React.FC<MobileOverlayHUDProps> = ({
                 type="button"
                 onClick={onReset}
                 title="次數歸零"
-                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-700 bg-slate-800/80 text-slate-200 active:scale-95"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1C1C1F] text-zinc-300 active:scale-95"
               >
                 <RotateCcw className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onFinishWorkout}
+                title="結束訓練並查看戰報"
+                className="flex h-9 items-center gap-1 rounded-full bg-[#D4FF00] px-3 text-xs font-bold text-[#0A0A0B] active:scale-95"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                結束
               </button>
             </div>
           </div>
 
-          <div className="mt-3">
-            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium">
+          {/* 帶達標區間標記的精緻刻度條 */}
+          <div className="mt-3.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-medium">
               <span
                 className={`truncate font-semibold ${
                   feedback.warnings.length > 0
-                    ? 'text-red-300'
+                    ? 'text-[#FF453A]'
                     : feedback.stage === 'IDLE'
-                      ? 'text-amber-300'
-                      : 'text-emerald-300'
+                      ? 'text-zinc-400'
+                      : 'text-[#D4FF00]'
                 }`}
               >
                 {feedback.warnings.length > 0
-                  ? `⚠ ${feedback.warnings[0].messageZh}`
+                  ? feedback.warnings[0].messageZh
                   : feedback.stage === 'IDLE'
                     ? '就位預備中'
-                    : '✓ 姿勢標準'}
+                    : '姿勢標準'}
               </span>
-              <span className="shrink-0 font-mono text-cyan-300">
+              <span className="shrink-0 font-display text-sm font-bold text-[#D4FF00]">
                 {Math.round(feedback.progress)}%
               </span>
             </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="relative h-2 w-full overflow-hidden rounded-full bg-[#27272A]">
+              {/* 右側達標區間微亮標記 */}
+              <div className="absolute inset-y-0 right-0 w-[12%] bg-[#D4FF00]/25" />
               <div
                 style={{ width: `${Math.round(feedback.progress)}%` }}
                 className={`h-full rounded-full transition-all duration-75 ${
-                  feedback.progress >= 95
-                    ? 'bg-gradient-to-r from-emerald-400 to-cyan-300'
-                    : 'bg-gradient-to-r from-cyan-500 to-sky-400'
+                  feedback.warnings.length > 0 ? 'bg-[#FF453A]' : 'bg-[#D4FF00]'
                 }`}
               />
             </div>

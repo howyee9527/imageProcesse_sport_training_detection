@@ -302,35 +302,35 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         if (cfg.splitView) {
           const splitX = Math.round(width * cfg.splitRatio);
           ctx.save();
-          ctx.strokeStyle = '#22d3ee';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(splitX, 0);
           ctx.lineTo(splitX, height);
           ctx.stroke();
 
-          ctx.font = '600 11px system-ui, "Microsoft JhengHei", sans-serif';
-          const leftBadge = '原始畫面 RAW';
-          const rightBadge = `前處理 (${CanvasImagePreprocessor.describeMode(cfg)})`;
+          ctx.font = '600 11px "Inter", "Noto Sans TC", system-ui, sans-serif';
+          const leftBadge = 'RAW';
+          const rightBadge = CanvasImagePreprocessor.describeMode(cfg);
 
-          const lw = ctx.measureText(leftBadge).width + 14;
-          const rw = ctx.measureText(rightBadge).width + 14;
+          const lw = ctx.measureText(leftBadge).width + 16;
+          const rw = ctx.measureText(rightBadge).width + 16;
           const lx = Math.max(8, splitX - lw - 10);
           const rx = Math.min(width - rw - 8, splitX + 10);
 
-          ctx.fillStyle = 'rgba(9, 13, 22, 0.78)';
+          ctx.fillStyle = 'rgba(10, 10, 11, 0.82)';
           ctx.beginPath();
-          ctx.roundRect(lx, 12, lw, 22, 6);
+          ctx.roundRect(lx, 12, lw, 22, 11);
           ctx.fill();
-          ctx.fillStyle = '#fbbf24';
-          ctx.fillText(leftBadge, lx + 7, 27);
+          ctx.fillStyle = '#E4E4E7';
+          ctx.fillText(leftBadge, lx + 8, 27);
 
-          ctx.fillStyle = 'rgba(9, 13, 22, 0.78)';
+          ctx.fillStyle = 'rgba(10, 10, 11, 0.82)';
           ctx.beginPath();
-          ctx.roundRect(rx, 12, rw, 22, 6);
+          ctx.roundRect(rx, 12, rw, 22, 11);
           ctx.fill();
-          ctx.fillStyle = '#22d3ee';
-          ctx.fillText(rightBadge, rx + 7, 27);
+          ctx.fillStyle = '#D4FF00';
+          ctx.fillText(rightBadge, rx + 8, 27);
           ctx.restore();
         }
 
@@ -362,13 +362,13 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             ctx.lineCap = 'round';
 
             if (isFault) {
-              ctx.strokeStyle = '#ef4444';
+              ctx.strokeStyle = '#FF453A';
               ctx.lineWidth = 4.5;
             } else if (isCore) {
-              ctx.strokeStyle = '#34d399';
+              ctx.strokeStyle = '#D4FF00';
               ctx.lineWidth = 3.2;
             } else {
-              ctx.strokeStyle = 'rgba(52, 211, 153, 0.48)';
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
               ctx.lineWidth = 2;
             }
             ctx.stroke();
@@ -382,12 +382,12 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
 
             const isCore = coreSet.has(idx);
             ctx.beginPath();
-            ctx.arc(pt.x, pt.y, isCore ? 5.5 : 3.2, 0, Math.PI * 2);
-            ctx.fillStyle = isCore ? '#22d3ee' : '#34d399';
+            ctx.arc(pt.x, pt.y, isCore ? 5.5 : 3.0, 0, Math.PI * 2);
+            ctx.fillStyle = isCore ? '#FFFFFF' : 'rgba(255, 255, 255, 0.72)';
             ctx.fill();
             if (isCore) {
-              ctx.lineWidth = 1.8;
-              ctx.strokeStyle = '#090d16';
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = '#0A0A0B';
               ctx.stroke();
             }
           }
@@ -401,63 +401,64 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             if (vPt && vPt.visibility >= MIN_LANDMARK_VISIBILITY) {
               const label = `${Math.round(feedback.primaryAngle)}°`;
               ctx.save();
-              ctx.font = '700 14px system-ui, sans-serif';
+              ctx.font = '700 15px "Barlow Condensed", system-ui, sans-serif';
               const tw = ctx.measureText(label).width;
               const bx = Math.min(width - tw - 16, Math.max(6, vPt.x + 12));
               const by = Math.max(22, vPt.y - 10);
 
-              ctx.fillStyle = 'rgba(9, 13, 22, 0.8)';
+              ctx.fillStyle = 'rgba(10, 10, 11, 0.84)';
               ctx.beginPath();
-              ctx.roundRect(bx - 5, by - 14, tw + 10, 20, 5);
+              ctx.roundRect(bx - 6, by - 15, tw + 12, 21, 8);
               ctx.fill();
-              ctx.fillStyle = '#22d3ee';
+              ctx.fillStyle = '#D4FF00';
               ctx.fillText(label, bx, by);
               ctx.restore();
             }
           }
         }
 
-        const sideLabel = feedback.activeSide === 'left' ? 'Side: L（左側）' : 'Side: R（右側）';
-        let debugText = `${sideLabel} | 必要關節正常`;
-        let badgeStroke = 'rgba(52, 211, 153, 0.55)';
-        let badgeTextColor = '#6ee7b7';
+        const sideLabel = feedback.activeSide === 'left' ? '左側追蹤' : '右側追蹤';
+        let debugText = `${sideLabel} · 偵測正常`;
+        let dotColor = '#D4FF00';
+        let badgeTextColor = '#E4E4E7';
 
         if (!isDetectionActiveRef.current) {
-          debugText = `${sideLabel} | 等待確認標準動作規格後開始偵測`;
-          badgeStroke = 'rgba(34, 211, 238, 0.65)';
-          badgeTextColor = '#67e8f9';
+          debugText = '等待開始訓練';
+          dotColor = '#A1A1AA';
+          badgeTextColor = '#A1A1AA';
         } else if (feedback.missingJoints.length > 0) {
           const shown = feedback.missingJoints
             .slice(0, 2)
-            .map((m) => `${m.nameZh}/${m.nameEn} (${m.visibility.toFixed(2)})`)
-            .join(', ');
+            .map((m) => `${m.nameZh} (${m.visibility.toFixed(2)})`)
+            .join('、');
           const extra =
             feedback.missingJoints.length > 2 ? ` +${feedback.missingJoints.length - 2}` : '';
           if (feedback.lowVisFrames <= MAX_MISSING_FRAMES) {
-            debugText = `${sideLabel} | 缺少: ${shown}${extra} [緩衝 ${feedback.lowVisFrames}/${MAX_MISSING_FRAMES}]`;
-            badgeStroke = 'rgba(251, 191, 36, 0.7)';
-            badgeTextColor = '#fcd34d';
+            debugText = `${sideLabel} · 請完整入鏡：${shown}${extra}`;
+            dotColor = '#FBBF24';
+            badgeTextColor = '#FDE68A';
           } else {
-            debugText = `${sideLabel} | 缺少: ${shown}${extra}`;
-            badgeStroke = 'rgba(239, 68, 68, 0.85)';
-            badgeTextColor = '#fca5a5';
+            debugText = `${sideLabel} · 未偵測到：${shown}${extra}`;
+            dotColor = '#FF453A';
+            badgeTextColor = '#FCA5A5';
           }
         }
 
         ctx.save();
-        ctx.font = '600 11px system-ui, "Microsoft JhengHei", sans-serif';
-        const dw = Math.min(width - 20, ctx.measureText(debugText).width + 18);
-        const dx = 10;
-        const dy = 10;
-        ctx.fillStyle = 'rgba(9, 13, 22, 0.76)';
+        ctx.font = '600 11px "Inter", "Noto Sans TC", system-ui, sans-serif';
+        const dw = Math.min(width - 20, ctx.measureText(debugText).width + 28);
+        const dx = 12;
+        const dy = 12;
+        ctx.fillStyle = 'rgba(10, 10, 11, 0.78)';
         ctx.beginPath();
-        ctx.roundRect(dx, dy, dw, 23, 7);
+        ctx.roundRect(dx, dy, dw, 24, 12);
         ctx.fill();
-        ctx.strokeStyle = badgeStroke;
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(dx + 11, dy + 12, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = dotColor;
+        ctx.fill();
         ctx.fillStyle = badgeTextColor;
-        ctx.fillText(debugText, dx + 9, dy + 15);
+        ctx.fillText(debugText, dx + 20, dy + 16);
         ctx.restore();
       },
       [],
@@ -683,7 +684,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
     return (
       <div
         ref={containerRef}
-        className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-950 select-none"
+        className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#0A0A0B] select-none"
       >
         <video
           ref={videoRef}
@@ -714,9 +715,9 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
               updateSplitFromClientX(e.clientX);
             }}
             className="absolute inset-y-0 z-20 -ml-5 flex w-10 cursor-ew-resize items-center justify-center touch-none"
-            title="左右拖曳比較原始畫面與 CLAHE+高斯前處理效果"
+            title="左右拖曳比較原始畫面與前處理效果"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-cyan-300 bg-slate-950/90 text-cyan-300 shadow-lg shadow-cyan-500/30 transition-transform active:scale-110">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D4FF00] text-[#0A0A0B] shadow-lg transition-transform active:scale-110">
               <MoveHorizontal className="h-5 w-5" />
             </div>
           </div>
@@ -725,8 +726,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         {/* 姿勢違規或超時低可見度浮動警示橫幅 */}
         {isDetectionActive && lastFeedbackRef.current && lastFeedbackRef.current.warnings.length > 0 && (
           <div className="pointer-events-none absolute top-14 left-1/2 z-20 w-[92%] max-w-lg -translate-x-1/2">
-            <div className="flex items-center justify-center gap-2 rounded-2xl border border-red-500/80 bg-red-950/85 px-4 py-2.5 text-center text-sm font-bold text-red-100 shadow-xl backdrop-blur-md">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
+            <div className="flex items-center justify-center gap-2.5 rounded-full bg-[#141416]/92 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-2xl backdrop-blur-md">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#FF453A]" />
               <span>{lastFeedbackRef.current.warnings[0].messageZh}</span>
             </div>
           </div>
@@ -734,13 +735,13 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
 
         {/* 本地影片播放進度與倍速控制列 */}
         {uploadedVideoUrl && (
-          <div className="absolute right-3 bottom-36 left-3 z-20 rounded-2xl border border-slate-700/80 bg-slate-950/85 px-3 py-2 backdrop-blur-md lg:bottom-3">
+          <div className="absolute right-3 bottom-36 left-3 z-20 rounded-2xl bg-[#141416]/90 px-3.5 py-2.5 backdrop-blur-md lg:bottom-3">
             <div className="flex items-center gap-2.5 text-xs">
               <button
                 type="button"
                 onClick={onTogglePause}
                 title={isPaused ? '繼續播放' : '暫停'}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cyan-400 text-slate-950"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#D4FF00] text-[#0A0A0B]"
               >
                 {isPaused ? <Play className="h-3.5 w-3.5 fill-current" /> : <Pause className="h-3.5 w-3.5" />}
               </button>
@@ -749,18 +750,18 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
                 type="button"
                 onClick={onRestartVideoWithReset}
                 title="從頭重播並重置動作紀錄"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-400/60"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1C1C1F] text-zinc-200 hover:text-white"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
 
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div className="flex items-center justify-between gap-2 text-[10px]">
-                  <span className="flex items-center gap-1 truncate text-amber-300">
-                    <Film className="h-3 w-3 shrink-0" />
+                  <span className="flex items-center gap-1 truncate text-zinc-300">
+                    <Film className="h-3 w-3 shrink-0 text-[#D4FF00]" />
                     <span className="truncate">{uploadedVideoName || '本地測試影片'}</span>
                   </span>
-                  <span className="shrink-0 font-mono text-slate-300">
+                  <span className="shrink-0 font-display text-xs text-zinc-300">
                     {formatSec(videoTime)} / {formatSec(videoDuration)}
                   </span>
                 </div>
@@ -779,7 +780,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
                       cachedRawImageDataRef.current = null;
                     }
                   }}
-                  className="h-1.5 w-full cursor-pointer accent-cyan-400"
+                  className="h-1.5 w-full cursor-pointer accent-[#D4FF00]"
                 />
               </div>
 
@@ -789,10 +790,10 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
                     key={rate}
                     type="button"
                     onClick={() => onChangePlaybackRate(rate)}
-                    className={`rounded-md px-1.5 py-1 font-mono text-[10px] font-bold transition ${
+                    className={`rounded-full px-2 py-1 font-display text-xs font-bold transition ${
                       videoPlaybackRate === rate
-                        ? 'bg-cyan-400/25 text-cyan-200 ring-1 ring-cyan-400/60'
-                        : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                        ? 'bg-[#D4FF00] text-[#0A0A0B]'
+                        : 'bg-[#1C1C1F] text-zinc-400 hover:text-white'
                     }`}
                   >
                     {rate}x
@@ -805,9 +806,9 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
 
         {/* 相機無法開啟時之友善引導遮罩 */}
         {cameraError && !uploadedVideoUrl && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/90 p-6 text-center backdrop-blur-sm">
-            <AlertTriangle className="mb-3 h-10 w-10 text-amber-400" />
-            <p className="max-w-md text-sm leading-relaxed text-slate-200">{cameraError}</p>
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#0A0A0B]/92 p-6 text-center backdrop-blur-sm">
+            <AlertTriangle className="mb-3 h-10 w-10 text-[#FF453A]" />
+            <p className="max-w-md text-sm leading-relaxed text-zinc-300">{cameraError}</p>
           </div>
         )}
       </div>

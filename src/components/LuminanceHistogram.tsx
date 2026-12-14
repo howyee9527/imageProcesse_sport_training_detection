@@ -93,35 +93,35 @@ export const LuminanceHistogram: React.FC<LuminanceHistogramProps> = ({
       ctx.restore();
     };
 
-    // 1. 原始畫面亮度分布（灰白色虛線 + 半透明底）
+    // 1. 原始畫面亮度分布（柔和灰白虛線 + 半透明底）
     drawCurve(
       data.rawBins,
-      'rgba(203, 213, 225, 0.85)',
-      'rgba(148, 163, 184, 0.16)',
+      'rgba(228, 228, 231, 0.72)',
+      'rgba(255, 255, 255, 0.08)',
       true,
     );
 
-    // 2. 前處理後（CLAHE）亮度分布（亮青色實線 + 漸層底）
+    // 2. 前處理後（CLAHE）亮度分布（運動萊姆黃實線 + 柔和漸層底）
     const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
-    grad.addColorStop(0, 'rgba(34, 211, 238, 0.36)');
-    grad.addColorStop(1, 'rgba(34, 211, 238, 0.03)');
-    drawCurve(data.procBins, '#22d3ee', grad, false);
+    grad.addColorStop(0, 'rgba(212, 255, 0, 0.28)');
+    grad.addColorStop(1, 'rgba(212, 255, 0, 0.02)');
+    drawCurve(data.procBins, '#D4FF00', grad, false);
   }, [data]);
 
   return (
-    <div className="mt-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
-      <div className="mb-1.5 flex items-center justify-between text-[11px]">
-        <span className="flex items-center gap-1.5 font-semibold text-slate-200">
-          <BarChart3 className="h-3.5 w-3.5 text-cyan-400" />
+    <div className="rounded-2xl bg-[#1C1C1F] p-4">
+      <div className="mb-2 flex items-center justify-between text-xs">
+        <span className="flex items-center gap-1.5 font-semibold text-zinc-200">
+          <BarChart3 className="h-3.5 w-3.5 text-[#D4FF00]" />
           即時亮度直方圖 (Luminance)
         </span>
-        <div className="flex items-center gap-2.5 text-[10px]">
-          <span className="flex items-center gap-1 text-slate-300">
-            <span className="inline-block h-0.5 w-3 border-t border-dashed border-slate-300" />
+        <div className="flex items-center gap-3 text-[10px]">
+          <span className="flex items-center gap-1 text-zinc-400">
+            <span className="inline-block h-0.5 w-3 border-t border-dashed border-zinc-400" />
             RAW
           </span>
-          <span className="flex items-center gap-1 text-cyan-300">
-            <span className="inline-block h-0.5 w-3 bg-cyan-400" />
+          <span className="flex items-center gap-1 text-[#D4FF00]">
+            <span className="inline-block h-0.5 w-3 bg-[#D4FF00]" />
             {claheEnabled ? 'YUV-CLAHE' : '當前'}
           </span>
         </div>
@@ -131,7 +131,7 @@ export const LuminanceHistogram: React.FC<LuminanceHistogramProps> = ({
         ref={canvasRef}
         width={380}
         height={102}
-        className="h-24 w-full rounded-lg bg-slate-900/50"
+        className="h-24 w-full rounded-xl bg-[#141416]"
       />
     </div>
   );

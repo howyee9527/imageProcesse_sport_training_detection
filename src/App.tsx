@@ -516,7 +516,7 @@ export const App: React.FC = () => {
   return (
     <main
       onClick={() => speechRef.current.unlock()}
-      className="flex h-dvh w-screen overflow-hidden bg-[#090d16] text-slate-100"
+      className="flex h-dvh w-screen overflow-hidden bg-[#0A0A0B] text-white"
     >
       {/* 動作開始偵測前標準動作規格說明視窗 */}
       <ExerciseSpecModal
@@ -575,12 +575,12 @@ export const App: React.FC = () => {
 
         {/* 模型載入中輕量提示膠囊 */}
         {modelStatus !== 'ready' && (
-          <div className="pointer-events-none absolute bottom-28 left-1/2 z-30 -translate-x-1/2 lg:bottom-16">
+          <div className="pointer-events-none absolute bottom-28 left-1/2 z-30 -translate-x-1/2 lg:bottom-14">
             <div
-              className={`flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-lg backdrop-blur-md ${
+              className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold shadow-lg backdrop-blur-md ${
                 modelStatus === 'error'
-                  ? 'border-red-500/70 bg-red-950/85 text-red-200'
-                  : 'border-cyan-500/50 bg-slate-900/85 text-cyan-200'
+                  ? 'bg-[#FF453A]/20 text-[#FF453A]'
+                  : 'bg-[#141416]/90 text-[#D4FF00]'
               }`}
             >
               {modelStatus === 'loading' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -614,13 +614,13 @@ export const App: React.FC = () => {
           onToggleLogging={handleToggleLogging}
         />
 
-        {/* 電腦端（>= 1024px）底部快捷鍵提示狀態列 */}
-        <div className="hidden items-center justify-between border-t border-slate-800/80 bg-slate-950/90 px-4 py-1.5 text-[11px] text-slate-400 lg:flex">
+        {/* 電腦端（>= 1024px）低調極簡底部快捷鍵狀態列 */}
+        <div className="hidden items-center justify-between bg-[#0A0A0B] px-5 py-2 text-[11px] text-zinc-500 lg:flex">
           <span>
-            快捷鍵：[1] 深蹲 · [2] 彎舉 · [3] 肩推 · [P] 前處理 · [G] 高斯 · [C] CLAHE · [V] 分割對比 · [Space] 暫停 · [S] 截圖 · [L] CSV · [R] 重置
+            快捷鍵：1/2/3 切換動作 · P 前處理 · G 高斯 · C CLAHE · V 分割對比 · Space 暫停 · S 截圖 · L CSV · R 歸零
           </span>
-          <span className="font-mono text-slate-500">
-            推論 {metrics.inferenceMs.toFixed(1)} ms · 低信心 {metrics.lowConfRatioPct.toFixed(1)}% · 抖動 {metrics.jitterPx.toFixed(2)} px
+          <span className="font-display text-xs tracking-wide text-zinc-500">
+            FORMFLOW · {metrics.fps.toFixed(0)} FPS
           </span>
         </div>
       </section>

@@ -88,16 +88,16 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
   const secondaryPath = buildPath((p) => p.secondary);
 
   return (
-    <div className="rounded-2xl border border-slate-800/90 bg-slate-900/70 p-3.5 shadow-inner">
-      <div className="mb-2 flex items-center justify-between text-xs">
-        <span className="font-semibold text-slate-200">即時關節角度軌跡（最近 90 幀）</span>
+    <div className="rounded-2xl bg-[#1C1C1F] p-4">
+      <div className="mb-2.5 flex items-center justify-between text-xs">
+        <span className="font-semibold text-zinc-200">關節角度軌跡（90 幀）</span>
         <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5 text-cyan-300">
-            <span className="inline-block h-2 w-2 rounded-full bg-cyan-400" />
+          <span className="flex items-center gap-1.5 text-[#D4FF00]">
+            <span className="inline-block h-2 w-2 rounded-full bg-[#D4FF00]" />
             {primaryLabel}
           </span>
-          <span className="flex items-center gap-1.5 text-amber-300">
-            <span className="inline-block h-2 w-2 rounded-full bg-amber-400" />
+          <span className="flex items-center gap-1.5 text-zinc-400">
+            <span className="inline-block h-2 w-2 rounded-full bg-zinc-400" />
             {secondaryLabel}
           </span>
         </div>
@@ -105,7 +105,7 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-40 w-full overflow-visible select-none"
+        className="h-36 w-full overflow-visible select-none"
       >
         {/* 背景水平刻度線 */}
         {[0, 45, 90, 135, 180].map((deg) => {
@@ -117,14 +117,14 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke="rgba(148, 163, 184, 0.14)"
+                stroke="rgba(255, 255, 255, 0.06)"
                 strokeWidth="1"
               />
               <text
                 x={padLeft - 6}
                 y={y + 3}
                 textAnchor="end"
-                className="fill-slate-500 text-[9px]"
+                className="fill-zinc-500 text-[9px]"
               >
                 {deg}°
               </text>
@@ -138,7 +138,7 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
           y1={toY(highThresh)}
           x2={width - padRight}
           y2={toY(highThresh)}
-          stroke="rgba(52, 211, 153, 0.45)"
+          stroke="rgba(255, 255, 255, 0.25)"
           strokeDasharray="4 3"
           strokeWidth="1"
         />
@@ -146,7 +146,7 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
           x={width - padRight - 2}
           y={toY(highThresh) - 3}
           textAnchor="end"
-          className="fill-emerald-400/80 text-[9px]"
+          className="fill-zinc-400 text-[9px]"
         >
           {highLabel}
         </text>
@@ -156,7 +156,7 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
           y1={toY(lowThresh)}
           x2={width - padRight}
           y2={toY(lowThresh)}
-          stroke="rgba(34, 211, 238, 0.5)"
+          stroke="rgba(212, 255, 0, 0.45)"
           strokeDasharray="4 3"
           strokeWidth="1"
         />
@@ -164,7 +164,7 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
           x={width - padRight - 2}
           y={toY(lowThresh) + 10}
           textAnchor="end"
-          className="fill-cyan-400/90 text-[9px]"
+          className="fill-[#D4FF00]/80 text-[9px]"
         >
           {lowLabel}
         </text>
@@ -174,11 +174,11 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
           <path
             d={secondaryPath}
             fill="none"
-            stroke="#fbbf24"
-            strokeWidth="1.6"
+            stroke="#A1A1AA"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
-            opacity="0.85"
+            opacity="0.8"
           />
         )}
 
@@ -187,7 +187,7 @@ export const AngleTrendChart: React.FC<AngleTrendChartProps> = ({
           <path
             d={primaryPath}
             fill="none"
-            stroke="#22d3ee"
+            stroke="#D4FF00"
             strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"

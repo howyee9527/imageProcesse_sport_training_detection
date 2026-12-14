@@ -118,18 +118,18 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const canExportCsv = hasCsvFrames || sessionRecords.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-md sm:p-6">
-      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-cyan-400/35 bg-slate-900/85 shadow-2xl shadow-cyan-950/60 backdrop-blur-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0A0B]/80 p-3 backdrop-blur-md sm:p-6">
+      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-[#141416]/95 shadow-2xl backdrop-blur-2xl">
         {/* 頂部結算標題列 */}
-        <div className="flex items-center justify-between border-b border-slate-800/80 bg-slate-950/65 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-400/25 to-emerald-400/25 text-cyan-300">
+        <div className="flex items-center justify-between bg-[#1C1C1F]/70 px-6 py-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#D4FF00]/15 text-[#D4FF00]">
               <Trophy className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-black text-white">訓練結算戰報</h2>
-              <p className="text-[11px] text-slate-400">
-                本次訓練動作次數、品質評分與高頻姿勢問題彙總
+              <h2 className="text-lg font-bold text-white">訓練結算戰報</h2>
+              <p className="text-[11px] text-zinc-400">
+                FORMFLOW · 本次訓練次數、品質評分與高頻錯誤彙總
               </p>
             </div>
           </div>
@@ -138,58 +138,55 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="關閉戰報"
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700 bg-slate-800/80 text-slate-300 hover:border-cyan-400/60 hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#27272A] text-zinc-300 transition hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* 內容區 */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {/* 總完成數與平均動作品質分數 */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-slate-800/90 bg-slate-950/60 p-3.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
-                <Flame className="h-4 w-4" />
+          <div className="grid grid-cols-2 gap-3.5">
+            <div className="rounded-2xl bg-[#1C1C1F] p-4">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
+                <Flame className="h-4 w-4 text-[#D4FF00]" />
                 總有效完成次數
               </div>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-4xl font-black text-white tabular-nums">
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="font-display text-5xl font-extrabold leading-none text-white">
                   {stats.completedCount}
                 </span>
-                <span className="text-xs text-slate-400">下</span>
+                <span className="text-xs text-zinc-400">下</span>
               </div>
-              <div className="mt-1 text-[11px] text-slate-400">
-                標準動作佔比：{stats.standardRate}%
+              <div className="mt-1.5 text-[11px] text-zinc-500">
+                標準動作佔比 {stats.standardRate}%
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-800/90 bg-slate-950/60 p-3.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-                <Award className="h-4 w-4" />
+            <div className="rounded-2xl bg-[#1C1C1F] p-4">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
+                <Award className="h-4 w-4 text-[#D4FF00]" />
                 平均動作品質分數
               </div>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-4xl font-black text-emerald-300 tabular-nums">
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="font-display text-5xl font-extrabold leading-none text-[#D4FF00]">
                   {stats.avgScore}
                 </span>
-                <span className="text-xs text-slate-400">/ 100</span>
+                <span className="text-xs text-zinc-500">/ 100</span>
               </div>
-              <div className="mt-1 text-[11px] font-semibold text-amber-300">{stats.grade}</div>
+              <div className="mt-1.5 text-[11px] font-semibold text-zinc-300">{stats.grade}</div>
             </div>
           </div>
 
           {/* 各動作完成次數明細 */}
-          <div className="rounded-2xl border border-slate-800/90 bg-slate-950/60 p-3.5">
-            <div className="mb-2.5 text-xs font-bold text-slate-200">各動作完成次數統計</div>
-            <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-2xl bg-[#1C1C1F] p-4">
+            <div className="mb-3 text-xs font-semibold text-zinc-300">各動作完成次數統計</div>
+            <div className="grid grid-cols-3 gap-2.5">
               {EXERCISE_ORDER.map((item) => (
-                <div
-                  key={item.key}
-                  className="rounded-xl border border-slate-800 bg-slate-900/75 px-3 py-2.5 text-center"
-                >
-                  <div className="text-[11px] text-slate-400">{item.label}</div>
-                  <div className="mt-1 font-mono text-2xl font-black text-cyan-300 tabular-nums">
+                <div key={item.key} className="rounded-xl bg-[#141416] px-3 py-3 text-center">
+                  <div className="text-[11px] text-zinc-400">{item.label}</div>
+                  <div className="mt-1 font-display text-3xl font-extrabold text-white">
                     {stats.countsByExercise[item.key]}
                   </div>
                 </div>
@@ -198,14 +195,14 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           </div>
 
           {/* 高頻錯誤提醒 */}
-          <div className="rounded-2xl border border-slate-800/90 bg-slate-950/60 p-3.5">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-200">
-              <AlertTriangle className="h-4 w-4 text-amber-400" />
+          <div className="rounded-2xl bg-[#1C1C1F] p-4">
+            <div className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
+              <AlertTriangle className="h-4 w-4 text-[#FF453A]" />
               高頻錯誤姿勢提醒
             </div>
             {stats.topIssues.length === 0 ? (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2.5 text-xs text-emerald-200">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <div className="flex items-center gap-2 rounded-xl bg-[#141416] px-3.5 py-3 text-xs text-zinc-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#D4FF00]" />
                 <span>
                   {sessionRecords.length === 0
                     ? '本次尚未累積完整動作次數，建議完成數下後再檢視戰報。'
@@ -217,15 +214,16 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 {stats.topIssues.map((issue) => (
                   <div
                     key={issue.code}
-                    className="rounded-xl border border-red-500/30 bg-red-950/20 px-3 py-2 text-xs"
+                    className="relative overflow-hidden rounded-xl bg-[#141416] py-2.5 pr-3.5 pl-4 text-xs"
                   >
+                    <span className="absolute inset-y-2 left-1.5 w-1 rounded-full bg-[#FF453A]" />
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-red-200">{issue.messageZh}</span>
-                      <span className="rounded-full bg-red-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-red-300">
-                        出現 {issue.count} 次
+                      <span className="font-semibold text-[#FF453A]">{issue.messageZh}</span>
+                      <span className="rounded-full bg-[#FF453A]/15 px-2.5 py-0.5 font-display text-xs font-bold text-[#FF453A]">
+                        {issue.count} 次
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-300">{issue.adviceZh}</p>
+                    <p className="mt-1 text-[11px] text-zinc-400">{issue.adviceZh}</p>
                   </div>
                 ))}
               </div>
@@ -234,14 +232,14 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         </div>
 
         {/* 底部操作列 */}
-        <div className="flex flex-col gap-2 border-t border-slate-800/80 bg-slate-950/75 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2.5 bg-[#1C1C1F]/70 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
           <button
             type="button"
             disabled={!canExportCsv}
             onClick={onExportCsv}
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-500/60 bg-emerald-500/20 px-4 py-2.5 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex items-center justify-center gap-1.5 rounded-full bg-[#27272A] px-4 py-2.5 text-xs font-semibold text-zinc-200 transition hover:bg-[#323238] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <FileSpreadsheet className="h-4 w-4" />
+            <FileSpreadsheet className="h-4 w-4 text-[#D4FF00]" />
             {hasCsvFrames
               ? `匯出 CSV 實驗數據 (${csvFrameCount} 幀)`
               : '匯出 CSV 實驗數據'}
@@ -251,7 +249,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             <button
               type="button"
               onClick={onRestartWorkout}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-white sm:flex-initial"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#27272A] px-4 py-2.5 text-xs font-semibold text-zinc-200 transition hover:text-white sm:flex-initial"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               新訓練
@@ -259,7 +257,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 rounded-2xl bg-gradient-to-r from-cyan-400 to-emerald-400 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-cyan-500/20 hover:brightness-110 sm:flex-initial"
+              className="flex-1 rounded-full bg-[#D4FF00] px-6 py-2.5 text-xs font-bold text-[#0A0A0B] transition hover:brightness-95 sm:flex-initial"
             >
               繼續訓練
             </button>

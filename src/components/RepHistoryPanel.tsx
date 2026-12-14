@@ -84,18 +84,21 @@ export const RepHistoryPanel: React.FC<RepHistoryPanelProps> = ({
   const latestRecord = records[0] ?? null;
 
   return (
-    <div className="rounded-2xl border border-slate-800/90 bg-slate-900/70 p-3.5">
-      <div className="mb-2.5 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
-          <ClipboardList className="h-4 w-4 text-cyan-400" />
-          動作紀錄與即時改善建議 ({records.length})
+    <div className="rounded-3xl bg-[#141416] p-6">
+      <div className="mb-4 flex items-center justify-between">
+        <span className="flex items-center gap-2 text-xs font-semibold tracking-wide text-zinc-200">
+          <ClipboardList className="h-4 w-4 text-[#D4FF00]" />
+          動作評分紀錄
+          <span className="rounded-full bg-[#1C1C1F] px-2 py-0.5 font-display text-xs text-zinc-400">
+            {records.length}
+          </span>
         </span>
         {records.length > 0 && (
           <button
             type="button"
             onClick={onClearRecords}
             title="清空動作紀錄"
-            className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-red-300"
+            className="flex items-center gap-1 text-[11px] font-medium text-zinc-500 transition hover:text-[#FF453A]"
           >
             <Trash2 className="h-3 w-3" />
             清空
@@ -104,23 +107,23 @@ export const RepHistoryPanel: React.FC<RepHistoryPanelProps> = ({
       </div>
 
       {/* 綜合標準率與即時改善建議卡 */}
-      <div className="rounded-xl border border-cyan-500/25 bg-slate-950/75 p-2.5">
+      <div className="rounded-2xl bg-[#1C1C1F] p-4">
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="flex items-center gap-1 font-bold text-cyan-300">
-            <Lightbulb className="h-3.5 w-3.5 text-amber-300" />
-            {latestRecord ? '最新即時建議' : '教練總結建議'}
+          <span className="flex items-center gap-1.5 font-semibold text-white">
+            <Lightbulb className="h-3.5 w-3.5 text-[#D4FF00]" />
+            {latestRecord ? '最新教練回饋' : '動作教練總結'}
           </span>
           {summary.standardRate !== null && (
-            <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-              標準率 {summary.standardRate}% · 未達標 {summary.incompleteCount}
+            <span className="rounded-full bg-[#D4FF00]/12 px-2.5 py-0.5 font-display text-xs font-bold tracking-wide text-[#D4FF00]">
+              標準率 {summary.standardRate}%
             </span>
           )}
         </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+        <p className="mt-2 text-xs leading-relaxed text-zinc-300">
           {latestRecord ? latestRecord.adviceZh : summary.overallAdvice}
         </p>
         {records.length >= 2 && latestRecord && (
-          <p className="mt-1.5 border-t border-slate-800/80 pt-1.5 text-[11px] leading-relaxed text-slate-400">
+          <p className="mt-2.5 border-t border-white/5 pt-2 text-[11px] leading-relaxed text-zinc-500">
             {summary.overallAdvice}
           </p>
         )}
@@ -128,36 +131,41 @@ export const RepHistoryPanel: React.FC<RepHistoryPanelProps> = ({
 
       {/* 逐次動作歷史清單 */}
       {records.length > 0 && (
-        <div className="mt-2.5 max-h-48 space-y-2 overflow-y-auto pr-1">
+        <div className="mt-3.5 max-h-56 space-y-2.5 overflow-y-auto pr-1">
           {records.map((rec) => {
             const isExcellent = rec.quality === 'excellent';
             const isIncomplete = rec.quality === 'incomplete';
-            const borderCls = isExcellent
-              ? 'border-emerald-500/35 bg-emerald-950/20'
+            const accentBar = isExcellent
+              ? 'bg-[#D4FF00]'
               : isIncomplete
-                ? 'border-amber-500/40 bg-amber-950/25'
-                : 'border-red-500/40 bg-red-950/25';
+                ? 'bg-amber-400'
+                : 'bg-[#FF453A]';
 
             return (
-              <div key={rec.id} className={`rounded-xl border p-2.5 text-[11px] ${borderCls}`}>
+              <div
+                key={rec.id}
+                className="relative overflow-hidden rounded-2xl bg-[#1C1C1F] py-3 pr-3.5 pl-4 text-[11px]"
+              >
+                <span className={`absolute inset-y-2.5 left-1.5 w-1 rounded-full ${accentBar}`} />
+
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     {isExcellent ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#D4FF00]" />
                     ) : isIncomplete ? (
                       <XCircle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                     ) : (
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#FF453A]" />
                     )}
-                    <span className="font-bold text-white">
+                    <span className="font-semibold text-white">
                       {rec.isCompleted ? `第 ${rec.repNumber} 下` : '半程未達標'}
                     </span>
-                    <span className="text-[10px] text-slate-400">
-                      ({rec.activeSide === 'left' ? 'L' : 'R'})
+                    <span className="text-[10px] text-zinc-500">
+                      · {rec.activeSide === 'left' ? '左側' : '右側'}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
+                  <div className="flex items-center gap-2 font-display text-xs text-zinc-400">
                     <span className="flex items-center gap-0.5">
                       <Clock className="h-3 w-3" />
                       {rec.durationSec.toFixed(1)}s
@@ -167,7 +175,7 @@ export const RepHistoryPanel: React.FC<RepHistoryPanelProps> = ({
                         type="button"
                         onClick={() => onSeekVideo(rec.videoTimeSec!)}
                         title="跳轉至此影片時間點檢視"
-                        className="flex items-center gap-0.5 rounded bg-cyan-500/20 px-1.5 py-0.5 text-cyan-300 hover:bg-cyan-500/35"
+                        className="flex items-center gap-0.5 rounded-full bg-[#D4FF00]/15 px-2 py-0.5 text-[11px] font-semibold text-[#D4FF00] hover:bg-[#D4FF00]/25"
                       >
                         <PlayCircle className="h-3 w-3" />
                         {formatVideoTime(rec.videoTimeSec)}
@@ -178,18 +186,22 @@ export const RepHistoryPanel: React.FC<RepHistoryPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-300">
+                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-zinc-400">
                   <span>
-                    {isSquat ? '最低膝角' : isPress ? '最直肘角' : '最緊肘角'}：
-                    {rec.peakPrimaryAngle.toFixed(0)}°
+                    {isSquat ? '最低膝角' : isPress ? '最直肘角' : '最緊肘角'}{' '}
+                    <strong className="font-display text-xs text-zinc-200">
+                      {rec.peakPrimaryAngle.toFixed(0)}°
+                    </strong>
                   </span>
                   <span>
-                    {isSquat || isPress ? '最大軀幹傾角' : '最大大臂擺角'}：
-                    {rec.maxSecondaryAngle.toFixed(0)}°
+                    {isSquat || isPress ? '最大軀幹傾角' : '最大大臂擺角'}{' '}
+                    <strong className="font-display text-xs text-zinc-200">
+                      {rec.maxSecondaryAngle.toFixed(0)}°
+                    </strong>
                   </span>
                 </div>
 
-                <p className="mt-1 leading-snug text-slate-200">{rec.adviceZh}</p>
+                <p className="mt-1.5 leading-snug text-zinc-300">{rec.adviceZh}</p>
               </div>
             );
           })}

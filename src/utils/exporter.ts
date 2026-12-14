@@ -169,24 +169,21 @@ export function downloadSnapshotPng(
   // 2. 疊加頂層骨架、違規紅線與角度標籤
   ctx.drawImage(overlayCanvas, 0, 0, width, height);
 
-  // 3. 左下角加上簡潔半透明實驗標籤浮水印，方便期末報告直接貼圖引用
+  // 3. 左下角加上簡潔碳黑品牌浮水印，方便期末報告直接貼圖引用
   ctx.save();
-  const badgeText = `AI 居家健身教練 | ${metaLabel}`;
-  ctx.font = '600 13px system-ui, -apple-system, "Microsoft JhengHei", sans-serif';
+  const badgeText = `FORMFLOW | ${metaLabel}`;
+  ctx.font = '600 13px "Inter", "Noto Sans TC", system-ui, sans-serif';
   const textWidth = ctx.measureText(badgeText).width;
   const padX = 12;
   const boxH = 28;
   const boxY = height - boxH - 10;
 
-  ctx.fillStyle = 'rgba(9, 13, 22, 0.78)';
+  ctx.fillStyle = 'rgba(10, 10, 11, 0.84)';
   ctx.beginPath();
-  ctx.roundRect(10, boxY, textWidth + padX * 2, boxH, 8);
+  ctx.roundRect(10, boxY, textWidth + padX * 2, boxH, 14);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
 
-  ctx.fillStyle = '#e2e8f0';
+  ctx.fillStyle = '#D4FF00';
   ctx.fillText(badgeText, 10 + padX, boxY + 18);
   ctx.restore();
 
