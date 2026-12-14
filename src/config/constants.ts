@@ -145,7 +145,7 @@ export const WARNINGS: Record<string, WarningItem> = {
   TORSO_LEAN: {
     code: 'TORSO_LEAN',
     messageZh: '挺胸打直，背部過度前傾',
-    speechZh: '背部過度前傾',
+    speechZh: '注意！胸口挺起來，背打直！',
     adviceZh: '請收緊核心、視線微向前上方，保持胸口抬高（軀幹前傾控制在 45° 以內）。',
   },
   WEIGHT_FORWARD: {
@@ -157,7 +157,7 @@ export const WARNINGS: Record<string, WarningItem> = {
   SHALLOW_SQUAT: {
     code: 'SHALLOW_SQUAT',
     messageZh: '下蹲深度不足，請再蹲低一點！',
-    speechZh: '請再蹲低一點',
+    speechZh: '再蹲低一點！屁股往後坐！',
     adviceZh: '下蹲需使膝關節彎曲至 100° 以內（大腿接近平行地面），再發力站起。',
   },
   FAST_TEMPO_SQUAT: {
@@ -169,13 +169,13 @@ export const WARNINGS: Record<string, WarningItem> = {
   LOW_VIS_SQUAT: {
     code: 'LOW_VIS_SQUAT',
     messageZh: '請調整鏡頭距離（需拍到單側肩至腳踝）',
-    speechZh: '請調整鏡頭距離',
+    speechZh: '往後退一步，讓我看到你的全身！',
     adviceZh: '請退後至單側肩、髖、膝、踝皆完整入鏡，並保持環境光線充足。',
   },
   ELBOW_SWING: {
     code: 'ELBOW_SWING',
     messageZh: '大臂過度晃動，請夾緊上臂勿借力！',
-    speechZh: '請夾緊上臂',
+    speechZh: '手肘夾緊！不要甩動借力！',
     adviceZh: '請將手肘固定貼近身體兩側（大臂擺角 ≤ 30°），僅由前臂帶動啞鈴向上彎舉。',
   },
   CURL_TORSO_SWING: {
@@ -187,7 +187,7 @@ export const WARNINGS: Record<string, WarningItem> = {
   INCOMPLETE_CURL: {
     code: 'INCOMPLETE_CURL',
     messageZh: '彎舉高度不足，請完整收縮至頂點！',
-    speechZh: '請彎舉到頂點',
+    speechZh: '再舉高一點，二頭肌收緊！',
     adviceZh: '向上彎舉需使肘關節收縮至 45° 以內，在頂點短暫停頓後再慢速控制下放。',
   },
   FAST_TEMPO_CURL: {
@@ -199,7 +199,7 @@ export const WARNINGS: Record<string, WarningItem> = {
   LOW_VIS_CURL: {
     code: 'LOW_VIS_CURL',
     messageZh: '請調整鏡頭距離（需拍到單側肩、肘、腕）',
-    speechZh: '請讓手臂完整入鏡',
+    speechZh: '往後退一步，讓我看到你的手臂！',
     adviceZh: '請確保單側肩、肘、腕三個關節完整出現在畫面內（近距離坐姿即可）。',
   },
   PRESS_TORSO_LEAN: {
@@ -229,7 +229,7 @@ export const WARNINGS: Record<string, WarningItem> = {
   LOW_VIS_PRESS: {
     code: 'LOW_VIS_PRESS',
     messageZh: '請調整鏡頭距離（需拍到單側肩、肘、腕舉手高度）',
-    speechZh: '請讓舉手手臂完整入鏡',
+    speechZh: '往後退一步，讓我看到你的手臂！',
     adviceZh: '請確保單側肩、肘、腕在舉手過頭時仍完整位於畫面內（近距離坐姿即可）。',
   },
 };
@@ -322,3 +322,77 @@ export const POSE_SKELETON_CONNECTIONS: ReadonlyArray<[number, number]> = [
   [28, 30],
   [28, 32],
 ];
+
+// =============================================================================
+// 7. 互動式 AI 語音教練參數與台詞設定
+// =============================================================================
+
+export const VOICE_COACH_CONFIG = {
+  /** 預設語速（1.08 自然流暢且有帶動感） */
+  DEFAULT_RATE: 1.08,
+  /** 語調（1.05 讓聲音更有精神） */
+  DEFAULT_PITCH: 1.05,
+  /** 錯誤糾正語速 */
+  ERROR_RATE: 1.1,
+  /** 計數播報語速 */
+  REP_RATE: 1.1,
+  /** 連續兩句非緊急語音之間的最小呼吸空間（毫秒） */
+  MIN_NON_URGENT_GAP_MS: 1200,
+  /** Single-Slot Pending Queue 暫存語音最長有效時間（毫秒，超過即丟棄） */
+  PENDING_MAX_AGE_MS: 2000,
+  /** 姿勢錯誤須連續維持超過此幀數（約 0.5 秒）才觸發語音，防止單幀抖動誤報 */
+  ERROR_MIN_HOLD_FRAMES: 15,
+  /** 同一錯誤碼冷卻時間（毫秒） */
+  SAME_ERROR_COOLDOWN_MS: 3800,
+  /** 不同錯誤碼之間的最小間隔（毫秒） */
+  ANY_ERROR_COOLDOWN_MS: 2200,
+  /** 動作階段步驟引導冷卻時間（毫秒，偶爾觸發不每下都唸） */
+  STAGE_CUE_COOLDOWN_MS: 12000,
+  /** 閒置無動作觸發鼓勵之超時門檻（毫秒） */
+  IDLE_ENCOURAGE_TIMEOUT_MS: 8000,
+  /** 語音播報結束後字幕氣泡保留時間（毫秒） */
+  CAPTION_LINGER_MS: 1800,
+} as const;
+
+/** 事件 A：在選擇頁面切換動作時的介紹與發力要領（不含「準備」、「開始」行動指令） */
+export const VOICE_EXERCISE_INTRO: Record<ExerciseKey, string> = {
+  squat: '深蹲訓練，主要鍛鍊腿部與臀部肌群，過程保持背部打直、膝蓋對齊腳尖。',
+  curl: '二頭肌彎舉，主要鍛鍊手臂前側，過程大臂需夾緊身體兩側。',
+  press: '過頭肩推，主要鍛鍊肩部與上肢推力，過程收緊核心、手臂垂直向上推舉。',
+};
+
+/** 事件 B：點擊「開始訓練」進入正式訓練時的預備姿勢提醒與起跑指令 */
+export const VOICE_TRAINING_START: Record<ExerciseKey, string> = {
+  squat: '請站到鏡頭前，雙腳與肩同寬，抬頭挺胸。預備，開始！',
+  curl: '請面對鏡頭，雙手自然下垂，大臂夾緊身體。預備，開始！',
+  press: '請面對鏡頭，雙手舉至肩高，收緊核心。預備，開始！',
+};
+
+/** 情境 A：達到有效目標階段時偶爾觸發的節奏提示 */
+export const VOICE_STAGE_CUES: Record<ExerciseKey, { targetStage: 'DOWN' | 'UP'; text: string }> = {
+  squat: { targetStage: 'DOWN', text: '很好，撐住！往上推！' },
+  curl: { targetStage: 'UP', text: '漂亮，慢慢下放！' },
+  press: { targetStage: 'UP', text: '漂亮，慢慢下放！' },
+};
+
+/** 情境 C：閒置超時鼓勵台詞庫（親切帶動、有標點停頓） */
+export const VOICE_IDLE_ENCOURAGEMENTS: readonly string[] = [
+  '喘口氣，準備好我們就繼續下一組！',
+  '加油！節奏不要停，再來一下！',
+  '表現很棒，深呼吸，繼續挑戰！',
+];
+
+/** 組合真人教練節奏計數台詞（輪流變化，每 5 下給一次肯定） */
+export function formatRepCountSpeech(repCount: number): string {
+  if (repCount % 5 === 0) {
+    return `${repCount} 下，漂亮！`;
+  }
+  const mod = repCount % 5;
+  if (mod === 2) {
+    return `${repCount} 下，節奏很棒！`;
+  }
+  if (mod === 4) {
+    return `${repCount} 下，保持住！`;
+  }
+  return `${repCount} 下！`;
+}

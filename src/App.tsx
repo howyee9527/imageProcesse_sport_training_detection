@@ -15,6 +15,7 @@ import { CameraStage, type CameraStageHandle } from './components/CameraStage';
 import { DesktopDashboard } from './components/DesktopDashboard';
 import { ExerciseSpecModal } from './components/ExerciseSpecModal';
 import { MobileOverlayHUD } from './components/MobileOverlayHUD';
+import { VoiceCaptionBubble } from './components/VoiceCaptionBubble';
 import { WorkoutSummaryModal } from './components/WorkoutSummaryModal';
 import {
   CLAHE_CLIP_LIMIT_DEFAULT,
@@ -42,6 +43,7 @@ import type {
   RepRecord,
   SideMode,
 } from './types/fitness';
+import { useVoiceCoach } from './hooks/useVoiceCoach';
 import {
   downloadSnapshotPng,
   exportExperimentCsv,
@@ -49,7 +51,6 @@ import {
 } from './utils/exporter';
 import { EMASmoother } from './utils/geometry';
 import { CanvasImagePreprocessor } from './utils/preprocessing';
-import { SpeechCoach } from './utils/speechCoach';
 
 const INITIAL_FEEDBACK: ExerciseFeedback = {
   exerciseKey: 'squat',
@@ -84,7 +85,17 @@ const INITIAL_METRICS: FrameMetrics = {
 
 export const App: React.FC = () => {
   const stageRef = useRef<CameraStageHandle | null>(null);
-  const speechRef = useRef(new SpeechCoach());
+  const {
+    voiceEnabled,
+    caption,
+    unlockVoice,
+    toggleVoice,
+    resetTracking: resetVoiceTracking,
+    stopAllVoice,
+    speakExerciseIntro,
+    speakTrainingStart,
+    processFrameFeedback,
+  } = useVoiceCoach(true);
 
   const analyzers = useMemo(
     () => ({
@@ -104,7 +115,6 @@ export const App: React.FC = () => {
   const [sideMode, setSideMode] = useState<SideMode>('auto');
   const [curlCountOnPeak, setCurlCountOnPeak] = useState<boolean>(CURL_COUNT_ON_PEAK_DEFAULT);
   const [facingMode, setFacingMode] = useState<FacingMode>('user');
-  const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
 
   // 本地測試影片狀態
@@ -144,8 +154,10 @@ export const App: React.FC = () => {
   const csvRecordsRef = useRef<CsvLogRecord[]>([]);
   const latestAdviceRef = useRef<string>('');
   const frameIndexRef = useRef(0);
-  const prevRepCountRef = useRef(0);
   const uiThrottleCounterRef = useRef(0);
+  const isTrainingActiveRef = useRef(false);
+  isTrainingActiveRef.current =
+    !isSpecModalOpen && !isSummaryOpen && !isPaused && modelStatus === 'ready';
 
   const activeAnalyzer = analyzers[exerciseKey];
   const preprocessConfigRef = useRef(preprocessConfig);
@@ -156,7 +168,7 @@ export const App: React.FC = () => {
       setModelStatus(status);
       if (msg) setModelMessage(msg);
     },
-    [],
+    [processFrameFeedback],
   );
 
   const resetAllTracking = useCallback(
@@ -164,7 +176,7 @@ export const App: React.FC = () => {
       targetAnalyzer.reset();
       smoother.reset();
       stageRef.current?.resetMetricsCounters();
-      prevRepCountRef.current = 0;
+      resetVoiceTracking();
       latestAdviceRef.current = '';
       setAngleHistory([]);
       setRepRecords([]);
@@ -174,25 +186,34 @@ export const App: React.FC = () => {
         exerciseNameZh: targetAnalyzer.exerciseNameZh,
       });
     },
-    [activeAnalyzer, smoother],
+    [activeAnalyzer, resetVoiceTracking, smoother],
   );
 
-  // 切換健身動作模式（若開啟自動顯示規格，則先呈現新動作之標準規格說明）
+  // 切換健身動作模式（若開啟自動顯示規格，則先播報動作介紹，待點擊「開始訓練」才喊起跑指令）
   const handleSelectExercise = useCallback(
     (nextKey: ExerciseKey) => {
-      speechRef.current.unlock();
+      unlockVoice();
       setExerciseKey((prev) => {
         if (prev === nextKey) return prev;
         const target = analyzers[nextKey];
         resetAllTracking(target);
-        speechRef.current.announceModeSwitch(target.exerciseNameZh);
         if (autoShowSpecOnSwitch) {
           setIsSpecModalOpen(true);
+          speakExerciseIntro(nextKey);
+        } else {
+          speakTrainingStart(nextKey);
         }
         return nextKey;
       });
     },
-    [analyzers, autoShowSpecOnSwitch, resetAllTracking],
+    [
+      analyzers,
+      autoShowSpecOnSwitch,
+      resetAllTracking,
+      speakExerciseIntro,
+      speakTrainingStart,
+      unlockVoice,
+    ],
   );
 
   const handleChangeSideMode = useCallback(
@@ -223,9 +244,10 @@ export const App: React.FC = () => {
   }, []);
 
   const handleFinishWorkout = useCallback(() => {
+    stopAllVoice();
     setIsPaused(true);
     setIsSummaryOpen(true);
-  }, []);
+  }, [stopAllVoice]);
 
   const handleRestartWorkout = useCallback(() => {
     setIsSummaryOpen(false);
@@ -247,10 +269,10 @@ export const App: React.FC = () => {
   }, [exerciseKey, sessionRecords]);
 
   const handleStartDetection = useCallback(() => {
-    speechRef.current.unlock();
+    speakTrainingStart(exerciseKey);
     setIsSpecModalOpen(false);
     setIsPaused(false);
-  }, []);
+  }, [exerciseKey, speakTrainingStart]);
 
   const handleToggleGaussian = useCallback(() => {
     setPreprocessConfig((prev) => ({ ...prev, enableGaussian: !prev.enableGaussian }));
@@ -284,21 +306,20 @@ export const App: React.FC = () => {
   }, []);
 
   const handleToggleVoice = useCallback(() => {
-    setVoiceEnabled((prev) => {
-      const next = !prev;
-      speechRef.current.enabled = next;
-      if (next) speechRef.current.unlock();
-      return next;
-    });
-  }, []);
+    toggleVoice();
+  }, [toggleVoice]);
 
   const handleToggleCameraFacing = useCallback(() => {
     setFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'));
   }, []);
 
   const handleTogglePause = useCallback(() => {
-    setIsPaused((prev) => !prev);
-  }, []);
+    setIsPaused((prev) => {
+      const next = !prev;
+      if (next) stopAllVoice();
+      return next;
+    });
+  }, [stopAllVoice]);
 
   const handleSnapshot = useCallback(() => {
     const disp = stageRef.current?.getDisplayCanvas();
@@ -373,16 +394,8 @@ export const App: React.FC = () => {
         setSessionRecords((prev) => [record, ...prev]);
       }
 
-      // 2. 中文語音教練計數與錯誤姿勢提醒
-      if (nextFeedback.repCount > prevRepCountRef.current) {
-        speechRef.current.speakRepCount(nextFeedback.repCount);
-      }
-      prevRepCountRef.current = nextFeedback.repCount;
-
-      if (nextFeedback.warnings.length > 0) {
-        const topWarn = nextFeedback.warnings[0];
-        speechRef.current.speakWarning(topWarn.code, topWarn.speechZh);
-      }
+      // 2. 互動式 AI 語音教練：處理姿勢糾正、計數引導與 8 秒閒置鼓勵
+      processFrameFeedback(nextFeedback, isTrainingActiveRef.current);
 
       // 3. 若正在錄製實驗數據，逐幀寫入記憶體陣列（含濾波前/後抖動與低信心幀比例）
       if (isLoggingRef.current) {
@@ -436,7 +449,7 @@ export const App: React.FC = () => {
         });
       }
     },
-    [],
+    [processFrameFeedback],
   );
 
   // 完整保留原版鍵盤快捷鍵：1, 2, P, C, G, V, S, L, R, Space
@@ -515,7 +528,7 @@ export const App: React.FC = () => {
 
   return (
     <main
-      onClick={() => speechRef.current.unlock()}
+      onClick={unlockVoice}
       className="flex h-dvh w-screen overflow-hidden bg-[#0A0A0B] text-white"
     >
       {/* 動作開始偵測前標準動作規格說明視窗 */}
@@ -526,10 +539,12 @@ export const App: React.FC = () => {
         videoFileName={uploadedVideoName}
         autoShowOnSwitch={autoShowSpecOnSwitch}
         onSelectExercise={(k) => {
+          unlockVoice();
           if (k !== exerciseKey) {
             const target = analyzers[k];
             resetAllTracking(target);
             setExerciseKey(k);
+            speakExerciseIntro(k);
           }
         }}
         onToggleAutoShow={setAutoShowSpecOnSwitch}
@@ -572,6 +587,9 @@ export const App: React.FC = () => {
           onHistogramUpdate={setHistogramData}
           onModelStatusChange={handleModelStatusChange}
         />
+
+        {/* 互動式 AI 語音教練即時字幕氣泡（方便無聲環境或上台演示） */}
+        <VoiceCaptionBubble caption={caption} voiceEnabled={voiceEnabled} />
 
         {/* 模型載入中輕量提示膠囊 */}
         {modelStatus !== 'ready' && (
