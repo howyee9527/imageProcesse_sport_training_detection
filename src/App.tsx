@@ -23,7 +23,6 @@ import {
   CURL_COUNT_ON_PEAK_DEFAULT,
   DEFAULT_ENABLE_CLAHE,
   DEFAULT_ENABLE_GAUSSIAN,
-  EMA_ALPHA,
   MAX_MISSING_FRAMES,
   MIN_LANDMARK_VISIBILITY,
   SQUAT_LEFT_IDS,
@@ -33,6 +32,7 @@ import { OverheadPressAnalyzer } from './exercises/overheadPress';
 import { SquatAnalyzer } from './exercises/squat';
 import type {
   AnglePoint,
+  CalibrationProfile,
   CsvLogRecord,
   ExerciseFeedback,
   ExerciseKey,
@@ -49,7 +49,7 @@ import {
   exportExperimentCsv,
   exportWorkoutSummaryCsv,
 } from './utils/exporter';
-import { EMASmoother } from './utils/geometry';
+import { OneEuroSmoother } from './utils/geometry';
 import { CanvasImagePreprocessor } from './utils/preprocessing';
 
 const INITIAL_FEEDBACK: ExerciseFeedback = {
@@ -81,6 +81,8 @@ const INITIAL_METRICS: FrameMetrics = {
   rawJitterPx: 0,
   jitterPx: 0,
   lowConfRatioPct: 0,
+  using3DWorld: false,
+  adaptiveThrottleActive: false,
 };
 
 export const App: React.FC = () => {
@@ -106,8 +108,13 @@ export const App: React.FC = () => {
     [],
   );
 
+  // 升級為速度自適應 One Euro Filter（靜止強平滑消抖、快速移動低延遲）
   const smoother = useMemo(
-    () => new EMASmoother(EMA_ALPHA, MIN_LANDMARK_VISIBILITY, MAX_MISSING_FRAMES),
+    () =>
+      new OneEuroSmoother({
+        minVisibility: MIN_LANDMARK_VISIBILITY,
+        maxMissingFrames: MAX_MISSING_FRAMES,
+      }),
     [],
   );
 
@@ -116,6 +123,11 @@ export const App: React.FC = () => {
   const [curlCountOnPeak, setCurlCountOnPeak] = useState<boolean>(CURL_COUNT_ON_PEAK_DEFAULT);
   const [facingMode, setFacingMode] = useState<FacingMode>('user');
   const [isPaused, setIsPaused] = useState(false);
+
+  // 3 秒自然站立動態體型校準 & 標準站位輪廓線引導
+  const [calibration, setCalibration] = useState<CalibrationProfile | null>(null);
+  const [isCalibrating, setIsCalibrating] = useState<boolean>(false);
+  const [showSilhouetteGuide, setShowSilhouetteGuide] = useState<boolean>(true);
 
   // 本地測試影片狀態
   const [uploadedVideoUrl, setUploadedVideoUrl] = useState<string | null>(null);
@@ -168,8 +180,33 @@ export const App: React.FC = () => {
       setModelStatus(status);
       if (msg) setModelMessage(msg);
     },
-    [processFrameFeedback],
+    [],
   );
+
+  const handleStartCalibration = useCallback(() => {
+    setIsSpecModalOpen(false);
+    setIsSummaryOpen(false);
+    setIsPaused(false);
+    setIsCalibrating(true);
+  }, []);
+
+  const handleCalibrationComplete = useCallback(
+    (profile: CalibrationProfile) => {
+      setIsCalibrating(false);
+      setCalibration(profile);
+      analyzers.squat.setCalibration(profile);
+      analyzers.curl.setCalibration(profile);
+      analyzers.press.setCalibration(profile);
+    },
+    [analyzers],
+  );
+
+  const handleClearCalibration = useCallback(() => {
+    setCalibration(null);
+    analyzers.squat.setCalibration(null);
+    analyzers.curl.setCalibration(null);
+    analyzers.press.setCalibration(null);
+  }, [analyzers]);
 
   const resetAllTracking = useCallback(
     (targetAnalyzer = activeAnalyzer) => {
@@ -576,6 +613,10 @@ export const App: React.FC = () => {
           facingMode={facingMode}
           isPaused={isPaused}
           isDetectionActive={!isSpecModalOpen && !isSummaryOpen}
+          showSilhouetteGuide={showSilhouetteGuide}
+          isCalibrating={isCalibrating}
+          onCalibrationComplete={handleCalibrationComplete}
+          onCancelCalibration={() => setIsCalibrating(false)}
           uploadedVideoUrl={uploadedVideoUrl}
           uploadedVideoName={uploadedVideoName}
           videoPlaybackRate={videoPlaybackRate}
@@ -638,7 +679,8 @@ export const App: React.FC = () => {
             快捷鍵：1/2/3 切換動作 · P 前處理 · G 高斯 · C CLAHE · V 分割對比 · Space 暫停 · S 截圖 · L CSV · R 歸零
           </span>
           <span className="font-display text-xs tracking-wide text-zinc-500">
-            FORMFLOW · {metrics.fps.toFixed(0)} FPS
+            FORMFLOW · {metrics.using3DWorld ? '3D World' : '2D'} · One Euro
+            {metrics.adaptiveThrottleActive ? ' · 降頻保護' : ''} · {metrics.fps.toFixed(0)} FPS
           </span>
         </div>
       </section>
@@ -648,6 +690,9 @@ export const App: React.FC = () => {
         exerciseKey={exerciseKey}
         sideMode={sideMode}
         curlCountOnPeak={curlCountOnPeak}
+        calibration={calibration}
+        isCalibrating={isCalibrating}
+        showSilhouetteGuide={showSilhouetteGuide}
         feedback={feedback}
         metrics={metrics}
         angleHistory={angleHistory}
@@ -662,6 +707,9 @@ export const App: React.FC = () => {
         onSelectExercise={handleSelectExercise}
         onChangeSideMode={handleChangeSideMode}
         onToggleCurlCountOnPeak={handleToggleCurlCountOnPeak}
+        onStartCalibration={handleStartCalibration}
+        onClearCalibration={handleClearCalibration}
+        onToggleSilhouetteGuide={() => setShowSilhouetteGuide((prev) => !prev)}
         onOpenSpecModal={() => setIsSpecModalOpen(true)}
         onClearRepRecords={handleClearRepRecords}
         onSeekVideo={handleSeekVideo}

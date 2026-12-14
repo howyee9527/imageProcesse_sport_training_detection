@@ -22,12 +22,14 @@ export class CanvasImagePreprocessor {
   private width = 0;
   private height = 0;
 
-  // 預配置緩衝區，僅在畫面尺寸改變時重新分配記憶體
+  // 預配置緩衝區與輸出 ImageData 池，僅在畫面尺寸改變時重新分配記憶體（真正 Zero-GC）
   private tempRgba = new Uint8ClampedArray(0);
   private yChannel = new Uint8Array(0);
   private uChannel = new Float32Array(0);
   private vChannel = new Float32Array(0);
   private luts = new Uint8Array(0); // (gridX * gridY * 256) 映射查找表
+  private outImageData: ImageData | null = null;
+  private splitImageData: ImageData | null = null;
 
   private ensureBuffers(width: number, height: number, gridSize: number): void {
     const numPixels = width * height;
@@ -38,6 +40,8 @@ export class CanvasImagePreprocessor {
       this.yChannel = new Uint8Array(numPixels);
       this.uChannel = new Float32Array(numPixels);
       this.vChannel = new Float32Array(numPixels);
+      this.outImageData = new ImageData(width, height);
+      this.splitImageData = new ImageData(width, height);
     }
     const lutSize = gridSize * gridSize * 256;
     if (this.luts.length !== lutSize) {
@@ -47,14 +51,16 @@ export class CanvasImagePreprocessor {
 
   /**
    * 執行影像前處理管線：先 5x5 分離式高斯濾波 -> 再 YUV-Y 通道 CLAHE。
-   * 回傳處理後之新 ImageData 與單幀前處理耗時（ms）。
+   * 回傳處理後之預配置 ImageData 與單幀前處理耗時（ms）。
    */
   public process(
     rawImageData: ImageData,
     config: PreprocessConfig,
   ): { processed: ImageData; elapsedMs: number } {
     const { width, height, data: src } = rawImageData;
-    const outImageData = new ImageData(width, height);
+    const gridSize = Math.max(2, Math.min(16, Math.round(config.claheGridSize)));
+    this.ensureBuffers(width, height, gridSize);
+    const outImageData = this.outImageData!;
     const dst = outImageData.data;
 
     if (!config.enableGaussian && !config.enableClahe) {
@@ -63,8 +69,6 @@ export class CanvasImagePreprocessor {
     }
 
     const t0 = performance.now();
-    const gridSize = Math.max(2, Math.min(16, Math.round(config.claheGridSize)));
-    this.ensureBuffers(width, height, gridSize);
 
     let workingSrc: Uint8ClampedArray = src;
 
@@ -92,7 +96,8 @@ export class CanvasImagePreprocessor {
     splitRatio: number,
   ): ImageData {
     const { width, height } = rawImageData;
-    const composed = new ImageData(width, height);
+    this.ensureBuffers(width, height, 8);
+    const composed = this.splitImageData!;
     const rawBuf = rawImageData.data;
     const procBuf = procImageData.data;
     const outBuf = composed.data;

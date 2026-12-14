@@ -21,6 +21,7 @@ import {
 } from '../config/constants';
 import type {
   ActiveSide,
+  CalibrationProfile,
   ExerciseFeedback,
   ExerciseKey,
   ExerciseStage,
@@ -43,6 +44,7 @@ export abstract class BaseExercise {
   protected activeSide: ActiveSide;
   protected sideInitialized: boolean;
   protected lowVisFrames = 0;
+  protected calibration: CalibrationProfile | null = null;
 
   private transientWarnings = new Map<string, { item: WarningItem; expireAt: number }>();
   private repRecordSeq = 0;
@@ -74,6 +76,11 @@ export abstract class BaseExercise {
     } else {
       this.sideInitialized = false;
     }
+  }
+
+  /** 套用或清除 3 秒自然站立動態校準參數（個人化體型比例與角度偏移補償） */
+  public setCalibration(profile: CalibrationProfile | null): void {
+    this.calibration = profile;
   }
 
   public reset(): void {

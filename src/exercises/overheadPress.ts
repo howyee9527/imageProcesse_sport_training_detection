@@ -172,7 +172,10 @@ export class OverheadPressAnalyzer extends BaseExercise {
     // 1. 計算主要角（肘關節夾角）、大臂抬舉角（肩—肘向量與向下垂直線夾角）、可選軀幹傾角與上臂幾何尺度
     const elbowAngle = calculateAngle(shoulder, elbow, wrist);
     const upperArmElevationAngle = calculateVerticalAngle(shoulder, elbow, false);
-    const torsoAngle = isHipVisible ? calculateVerticalAngle(hip, shoulder, true) : null;
+    const rawTorsoAngle = isHipVisible ? calculateVerticalAngle(hip, shoulder, true) : null;
+    const torsoBaselineComp = Math.min(8, this.calibration?.baselineTorsoAngle ?? 0);
+    const torsoAngle =
+      rawTorsoAngle !== null ? Math.max(0, rawTorsoAngle - torsoBaselineComp) : null;
     const upperArmLen = Math.max(EPSILON, Math.hypot(elbow.x - shoulder.x, elbow.y - shoulder.y));
 
     // Canvas Y 軸向下：手腕高於肩膀時 (shoulder.y - wrist.y) 為正值

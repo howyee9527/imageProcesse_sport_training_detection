@@ -21,6 +21,34 @@ export interface LandmarkPoint {
   z: number;
   /** 關節點信心度 / 可見度 (0.0 ~ 1.0) */
   visibility: number;
+  /** MediaPipe 3D 世界座標 X（公尺，以臀部中心為原點，消除 2D 透視失真） */
+  wx?: number;
+  /** MediaPipe 3D 世界座標 Y（公尺，向下為正） */
+  wy?: number;
+  /** MediaPipe 3D 世界座標 Z（公尺，朝向鏡頭為負） */
+  wz?: number;
+}
+
+/** 3 秒自然站立動態基準線校準結果（個人化體型比例與角度偏移補償） */
+export interface CalibrationProfile {
+  /** 校準時間標籤 */
+  calibratedAt: string;
+  /** 股骨 / 脛骨長度比（thighLen / shinLen），用於動態調整深蹲軀幹前傾安全上限 */
+  femurTibiaRatio: number;
+  /** 自然站立時之靜態膝關節基準角（度） */
+  baselineKneeAngle: number;
+  /** 自然垂放時之靜態肘關節基準角（度） */
+  baselineElbowAngle: number;
+  /** 自然站立時之軀幹基準傾角（補償鏡頭微幅俯仰角） */
+  baselineTorsoAngle: number;
+  /** 動態調整後之深蹲軀幹前傾安全上限（度） */
+  adjustedSquatTorsoMax: number;
+  /** 動態調整後之深蹲站立判定角（度） */
+  adjustedSquatStandAngle: number;
+  /** 動態調整後之彎舉伸直判定角（度） */
+  adjustedCurlExtendAngle: number;
+  /** 是否以 3D worldLandmarks 完成校準 */
+  used3D: boolean;
 }
 
 /** 以 MediaPipe Pose Landmark ID (0~32) 為鍵之關節點表 */
@@ -156,6 +184,10 @@ export interface FrameMetrics {
   jitterPx: number;
   /** 累積低信心幀比例（coreVis < 0.6 之百分比 0~100） */
   lowConfRatioPct: number;
+  /** 當前是否啟用 3D worldLandmarks 空間角度計算 */
+  using3DWorld: boolean;
+  /** 是否因低 FPS (< 18) 啟動自適應降頻保護 */
+  adaptiveThrottleActive: boolean;
 }
 
 export interface VideoPlaybackState {

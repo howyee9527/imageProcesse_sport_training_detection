@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type {
   AnglePoint,
+  CalibrationProfile,
   ExerciseFeedback,
   ExerciseKey,
   FrameMetrics,
@@ -47,6 +48,9 @@ interface DesktopDashboardProps {
   exerciseKey: ExerciseKey;
   sideMode: SideMode;
   curlCountOnPeak: boolean;
+  calibration: CalibrationProfile | null;
+  isCalibrating: boolean;
+  showSilhouetteGuide: boolean;
   feedback: ExerciseFeedback;
   metrics: FrameMetrics;
   angleHistory: AnglePoint[];
@@ -61,6 +65,9 @@ interface DesktopDashboardProps {
   onSelectExercise: (key: ExerciseKey) => void;
   onChangeSideMode: (mode: SideMode) => void;
   onToggleCurlCountOnPeak: () => void;
+  onStartCalibration: () => void;
+  onClearCalibration: () => void;
+  onToggleSilhouetteGuide: () => void;
   onOpenSpecModal: () => void;
   onClearRepRecords: () => void;
   onSeekVideo: (timeSec: number) => void;
@@ -98,6 +105,9 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   exerciseKey,
   sideMode,
   curlCountOnPeak,
+  calibration,
+  isCalibrating,
+  showSilhouetteGuide,
   feedback,
   metrics,
   angleHistory,
@@ -112,6 +122,9 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   onSelectExercise,
   onChangeSideMode,
   onToggleCurlCountOnPeak,
+  onStartCalibration,
+  onClearCalibration,
+  onToggleSilhouetteGuide,
   onOpenSpecModal,
   onClearRepRecords,
   onSeekVideo,
@@ -224,6 +237,59 @@ export const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
             </button>
           );
         })}
+      </div>
+
+      {/* 3D 空間校準與標準站位引導快捷列 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#141416] px-3.5 py-2.5 text-[11px]">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onStartCalibration}
+            disabled={isCalibrating}
+            className={`rounded-full px-3 py-1 font-semibold transition ${
+              isCalibrating
+                ? 'bg-[#D4FF00]/25 text-[#D4FF00]'
+                : calibration
+                  ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-[#1C1C1F] text-zinc-200 hover:bg-[#D4FF00] hover:text-[#0A0A0B]'
+            }`}
+          >
+            {isCalibrating ? '校準採樣中...' : calibration ? '重新 3 秒校準' : '3 秒體型校準'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleSilhouetteGuide}
+            className={`rounded-full px-2.5 py-1 font-medium transition ${
+              showSilhouetteGuide
+                ? 'bg-[#1C1C1F] text-[#D4FF00]'
+                : 'bg-[#1C1C1F]/60 text-zinc-500 hover:text-zinc-300'
+            }`}
+          >
+            站位框 {showSilhouetteGuide ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 font-mono text-[10px]">
+          <span
+            className={`rounded-md px-1.5 py-0.5 font-bold ${
+              metrics.using3DWorld
+                ? 'bg-[#D4FF00]/15 text-[#D4FF00]'
+                : 'bg-zinc-800 text-zinc-400'
+            }`}
+          >
+            {metrics.using3DWorld ? '3D World' : '2D'}
+          </span>
+          {calibration && (
+            <button
+              type="button"
+              onClick={onClearCalibration}
+              title={`已套用個人校準（股脛比 ${calibration.femurTibiaRatio}、軀幹上限 ${calibration.adjustedSquatTorsoMax}°），點擊清除`}
+              className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300 hover:bg-red-500/20 hover:text-red-300"
+            >
+              股脛 {calibration.femurTibiaRatio} · 限 {calibration.adjustedSquatTorsoMax}° ×
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ========================== 分頁 A：核心訓練監控模式 ========================== */}

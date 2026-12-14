@@ -166,13 +166,15 @@ export class SquatAnalyzer extends BaseExercise {
     const knee = landmarks[kneeId];
     const ankle = landmarks[ankleId];
 
-    // 1. 計算主要角（膝關節夾角）與輔助角（軀幹前傾角）
+    // 1. 計算主要角（膝關節夾角）與輔助角（軀幹前傾角），並套用個人化校準閾值
     const kneeAngle = calculateAngle(hip, knee, ankle);
     const torsoAngle = calculateVerticalAngle(hip, shoulder, true);
+    const effectiveStandAngle = this.calibration?.adjustedSquatStandAngle ?? SQUAT_STAND_ANGLE;
+    const effectiveTorsoMax = this.calibration?.adjustedSquatTorsoMax ?? SQUAT_TORSO_MAX_ANGLE;
 
-    // 2. 計算下蹲深度進度百分比：160° -> 0%, 100° -> 100%
-    const angleSpan = Math.max(EPSILON, SQUAT_STAND_ANGLE - SQUAT_BOTTOM_ANGLE);
-    const rawProgress = ((SQUAT_STAND_ANGLE - kneeAngle) / angleSpan) * 100.0;
+    // 2. 計算下蹲深度進度百分比：站立基準角 -> 0%, 100° -> 100%
+    const angleSpan = Math.max(EPSILON, effectiveStandAngle - SQUAT_BOTTOM_ANGLE);
+    const rawProgress = ((effectiveStandAngle - kneeAngle) / angleSpan) * 100.0;
     const progress = Math.max(0.0, Math.min(100.0, rawProgress));
 
     // 3. 記錄單次深蹲啟動時機與極值
@@ -233,8 +235,8 @@ export class SquatAnalyzer extends BaseExercise {
       ];
     }
 
-    // (B) 軀幹過度前傾檢測（Torso Lean Angle > 45°）
-    if (isActivelyMoving && torsoAngle > SQUAT_TORSO_MAX_ANGLE) {
+    // (B) 軀幹過度前傾檢測（動態個人化上限，預設 45°）
+    if (isActivelyMoving && torsoAngle > effectiveTorsoMax) {
       this.torsoLeanHold += 1;
     } else {
       this.torsoLeanHold = 0;
@@ -282,7 +284,7 @@ export class SquatAnalyzer extends BaseExercise {
     let completedRep: RepRecord | null = null;
 
     if (this.stage === 'IDLE') {
-      if (kneeAngle >= SQUAT_STAND_ANGLE) {
+      if (kneeAngle >= effectiveStandAngle) {
         this.standHold += 1;
         if (this.standHold >= SQUAT_MIN_HOLD_FRAMES) {
           this.stage = 'UP';
@@ -339,7 +341,7 @@ export class SquatAnalyzer extends BaseExercise {
         }
       }
     } else if (this.stage === 'DOWN') {
-      if (kneeAngle >= SQUAT_STAND_ANGLE) {
+      if (kneeAngle >= effectiveStandAngle) {
         this.standHold += 1;
         if (this.standHold >= SQUAT_MIN_HOLD_FRAMES) {
           this.repCount += 1;

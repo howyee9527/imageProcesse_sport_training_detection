@@ -72,14 +72,15 @@ export const SQUAT_WARNING_PRIORITY: Record<string, number> = {
 export const CURL_LEFT_IDS = [11, 13, 15] as const; // 左：肩、肘、腕（髖 23 為可選）
 export const CURL_RIGHT_IDS = [12, 14, 16] as const; // 右：肩、肘、腕（髖 24 為可選）
 
-export const CURL_EXTEND_ANGLE = 155.0; // 手臂完全下放伸直之肘關節下限角（>= 155°）
-export const CURL_FLEX_ANGLE = 45.0; // 彎舉至頂點收縮之肘關節上限角（<= 45°）
-export const CURL_HALF_REP_ANGLE = 110.0; // 半程彎舉（收縮高度不足）中間門檻角
-export const CURL_RETURN_EXTEND_ANGLE = 150.0; // 半程彎舉未達頂點即折返下放觸發警告門檻
-export const CURL_UPPER_ARM_MAX_ANGLE = 30.0; // 大臂穩定度（髖-肩-肘夾角）上限（> 30° 視為甩臂借力）
-export const CURL_ARM_VERTICAL_MAX_ANGLE = 32.0; // SDD 5.1.2：大臂相對垂直向下軸夾角上限（> 32° 視為肘部前後擺動）
-export const CURL_TORSO_SWING_MAX_ANGLE = 20.0; // 彎舉時軀幹後仰/前傾借力上限（> 20° 連續 3 幀觸發警告）
-export const CURL_MIN_HOLD_FRAMES = 3; // 狀態轉移與違規確認所需連續達標幀數
+export const CURL_EXTEND_ANGLE = 150.0; // 手臂下放伸直之肘關節下限角（>= 150°，避免負重時鎖死關節）
+export const CURL_FLEX_ANGLE = 65.0; // 負重彎舉至頂點收縮之肘關節上限角（<= 65°，貼合實際啞鈴/槓鈴夾角）
+export const CURL_HALF_REP_ANGLE = 115.0; // 半程彎舉（收縮高度不足）中間門檻角
+export const CURL_RETURN_EXTEND_ANGLE = 145.0; // 半程彎舉未達頂點即折返下放觸發警告門檻
+export const CURL_UPPER_ARM_MAX_ANGLE = 42.0; // 3D 大臂穩定度（髖-肩-肘夾角）上限（考量自然外展與負重頂點微前移）
+export const CURL_ARM_VERTICAL_MAX_ANGLE = 45.0; // 髖部未入鏡時：大臂相對垂直向下軸 3D 夾角上限
+export const CURL_TORSO_SWING_MAX_ANGLE = 28.0; // 彎舉時軀幹後仰/側傾借力上限（容許單手負重自然平衡微傾）
+export const CURL_MIN_HOLD_FRAMES = 3; // 動作狀態轉移確認所需連續達標幀數
+export const CURL_FAULT_HOLD_FRAMES = 8; // 姿勢違規（大臂晃動 / 軀幹借力）連續確認幀數，防止瞬間微動誤報
 export const CURL_MIN_REP_DURATION_SEC = 1.1; // 單次彎舉建議最短耗時（確保離心控制而非甩臂）
 export const CURL_COUNT_ON_PEAK_DEFAULT = false; // SDD 5.5：預設完整控制下放回伸直才計數
 
@@ -176,19 +177,19 @@ export const WARNINGS: Record<string, WarningItem> = {
     code: 'ELBOW_SWING',
     messageZh: '大臂過度晃動，請夾緊上臂勿借力！',
     speechZh: '手肘夾緊！不要甩動借力！',
-    adviceZh: '請將手肘固定貼近身體兩側（大臂擺角 ≤ 30°），僅由前臂帶動啞鈴向上彎舉。',
+    adviceZh: '請將手肘固定貼近身體兩側（大臂擺角 ≤ 42°），僅由前臂帶動啞鈴向上彎舉。',
   },
   CURL_TORSO_SWING: {
     code: 'CURL_TORSO_SWING',
     messageZh: '上半身晃動借力，請收緊核心保持直立',
     speechZh: '身體不要後仰借力',
-    adviceZh: '彎舉過程請避免身體後仰甩動（軀幹傾角 ≤ 20°），若過重建議調降重量。',
+    adviceZh: '彎舉過程請避免身體明顯後仰甩動（軀幹傾角 ≤ 28°），若過重建議調降重量。',
   },
   INCOMPLETE_CURL: {
     code: 'INCOMPLETE_CURL',
     messageZh: '彎舉高度不足，請完整收縮至頂點！',
     speechZh: '再舉高一點，二頭肌收緊！',
-    adviceZh: '向上彎舉需使肘關節收縮至 45° 以內，在頂點短暫停頓後再慢速控制下放。',
+    adviceZh: '向上彎舉需使肘關節收縮至 65° 以內，在頂點短暫停頓後再慢速控制下放。',
   },
   FAST_TEMPO_CURL: {
     code: 'FAST_TEMPO_CURL',
@@ -267,16 +268,16 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     cameraSetupZh: '建議側面或斜側面 45°～90° 拍攝，僅需單側「肩、肘、腕」入鏡即可運作（近距離坐姿亦可；若髖部入鏡將同步計算軀幹傾角）。',
     coreJointsZh: ['肩關節 (11/12)', '肘關節 (13/14)', '腕關節 (15/16)', '髖關節 (23/24 可選)'],
     angleSpecs: [
-      { label: '起始 / 下放伸直角', target: '肘角 ≥ 155°', detail: '手臂自然垂放伸直，連續 3 幀確認進入 DOWN' },
-      { label: '頂點完整收縮角', target: '肘角 ≤ 45°', detail: '前臂向上收縮至二頭肌頂峰，連續 3 幀確認 UP' },
-      { label: '大臂穩定安全上限', target: '大臂角 ≤ 30°', detail: '同步檢核髖—肩—肘夾角與大臂相對垂直向下軸（≤ 32°）' },
-      { label: '軀幹直立安全上限', target: '軀幹角 ≤ 20°', detail: '防止上半身後仰借力甩動啞鈴' },
+      { label: '起始 / 下放伸直角', target: '肘角 ≥ 150°', detail: '手臂自然垂放保留微張力，連續 3 幀確認進入 DOWN' },
+      { label: '頂點完整收縮角', target: '肘角 ≤ 65°', detail: '符合實際啞鈴負重之二頭肌頂峰收縮角度，連續 3 幀確認 UP' },
+      { label: '大臂穩定安全上限', target: '大臂角 ≤ 42°', detail: '考量 3D 自然外展與頂點微前移，持續過度晃動才警示' },
+      { label: '軀幹直立安全上限', target: '軀幹角 ≤ 28°', detail: '自動扣除起始微傾基準，防止明顯後仰借力甩動' },
     ],
     tempoSpecZh: '建議節奏 1.5～3.5 秒 / 次（向心 1 秒、離心慢放 2 秒；低於 1.1 秒將提示放慢控制）',
     commonFaults: [
-      { title: '大臂前後晃動', trigger: '大臂相對軀幹 > 30° 或相對垂直軸 > 32°', fix: '手肘固定夾緊身體兩側' },
-      { title: '軀幹後仰借力', trigger: '彎舉過程中軀幹傾角 > 20°', fix: '收緊核心保持身體直立，必要時降重' },
-      { title: '彎舉高度不足', trigger: '僅彎至 45°～110° 即提前下放', fix: '完整收縮至 45° 以內（不予計數）' },
+      { title: '大臂前後晃動', trigger: '大臂擺動持續超過 42°', fix: '手肘固定夾緊身體兩側' },
+      { title: '軀幹後仰借力', trigger: '彎舉過程中軀幹傾角持續 > 28°', fix: '收緊核心保持身體直立，必要時降重' },
+      { title: '彎舉高度不足', trigger: '僅彎至 65°～115° 即提前下放', fix: '完整收縮至 65° 以內（不予計數）' },
       { title: '離心失控過快', trigger: '單次動作耗時低於 1.1 秒', fix: '放慢下放速度以維持肌肉張力' },
     ],
   },

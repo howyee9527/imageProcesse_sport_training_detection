@@ -30,6 +30,7 @@ import {
 } from '../config/constants';
 import { BaseExercise } from '../exercises/baseExercise';
 import type {
+  CalibrationProfile,
   ExerciseFeedback,
   FacingMode,
   FrameMetrics,
@@ -37,7 +38,8 @@ import type {
   LuminanceHistogramData,
   PreprocessConfig,
 } from '../types/fitness';
-import { EMASmoother } from '../utils/geometry';
+import { StanceCalibrator } from '../utils/calibration';
+import { EMASmoother, OneEuroSmoother } from '../utils/geometry';
 import { PoseEstimatorService } from '../utils/poseEstimator';
 import { CanvasImagePreprocessor } from '../utils/preprocessing';
 
@@ -51,11 +53,15 @@ export interface CameraStageHandle {
 
 interface CameraStageProps {
   analyzer: BaseExercise;
-  smoother: EMASmoother;
+  smoother: OneEuroSmoother | EMASmoother;
   preprocessConfig: PreprocessConfig;
   facingMode: FacingMode;
   isPaused: boolean;
   isDetectionActive: boolean;
+  showSilhouetteGuide: boolean;
+  isCalibrating: boolean;
+  onCalibrationComplete: (profile: CalibrationProfile) => void;
+  onCancelCalibration: () => void;
   uploadedVideoUrl: string | null;
   uploadedVideoName: string | null;
   videoPlaybackRate: number;
@@ -84,6 +90,10 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       facingMode,
       isPaused,
       isDetectionActive,
+      showSilhouetteGuide,
+      isCalibrating,
+      onCalibrationComplete,
+      onCancelCalibration,
       uploadedVideoUrl,
       uploadedVideoName,
       videoPlaybackRate,
@@ -107,11 +117,14 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
 
     const preprocessorRef = useRef(new CanvasImagePreprocessor());
     const estimatorRef = useRef(new PoseEstimatorService());
+    const calibratorRef = useRef(new StanceCalibrator(3000));
 
     const [cameraError, setCameraError] = useState<string | null>(null);
     const [isDraggingSplit, setIsDraggingSplit] = useState(false);
     const [videoTime, setVideoTime] = useState(0);
     const [videoDuration, setVideoDuration] = useState(0);
+    const [calibRemainSec, setCalibRemainSec] = useState(0);
+    const [calibProgress, setCalibProgress] = useState(0);
 
     const configRef = useRef(preprocessConfig);
     configRef.current = preprocessConfig;
@@ -123,6 +136,26 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
     isPausedRef.current = isPaused;
     const isDetectionActiveRef = useRef(isDetectionActive);
     isDetectionActiveRef.current = isDetectionActive;
+    const showSilhouetteRef = useRef(showSilhouetteGuide);
+    showSilhouetteRef.current = showSilhouetteGuide;
+    const isCalibratingRef = useRef(isCalibrating);
+    isCalibratingRef.current = isCalibrating;
+    const onCalibrationCompleteRef = useRef(onCalibrationComplete);
+    onCalibrationCompleteRef.current = onCalibrationComplete;
+    const lastIdleRenderKeyRef = useRef<string>('');
+    const lastUsing3DRef = useRef<boolean>(false);
+
+    useEffect(() => {
+      if (isCalibrating) {
+        calibratorRef.current.start();
+        setCalibRemainSec(3.0);
+        setCalibProgress(0);
+      } else {
+        calibratorRef.current.cancel();
+        setCalibRemainSec(0);
+        setCalibProgress(0);
+      }
+    }, [isCalibrating]);
     const facingModeRef = useRef(facingMode);
     facingModeRef.current = facingMode;
     const uploadedUrlRef = useRef(uploadedVideoUrl);
@@ -460,6 +493,67 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         ctx.fillStyle = badgeTextColor;
         ctx.fillText(debugText, dx + 20, dy + 16);
         ctx.restore();
+
+        // 標準站位輪廓線引導（Silhouette Overlay）：於 IDLE 預備、校準中或低可見度時顯示
+        const shouldDrawGuide =
+          showSilhouetteRef.current &&
+          isDetectionActiveRef.current &&
+          (isCalibratingRef.current ||
+            feedback.stage === 'IDLE' ||
+            feedback.missingJoints.length > 0);
+
+        if (shouldDrawGuide) {
+          ctx.save();
+          const cx = width * 0.5;
+          const isFullBody = feedback.exerciseKey === 'squat' || isCalibratingRef.current;
+          const boxW = isFullBody ? width * 0.34 : width * 0.42;
+          const boxTop = isFullBody ? height * 0.08 : height * 0.14;
+          const boxH = isFullBody ? height * 0.84 : height * 0.72;
+          const bx = cx - boxW / 2;
+
+          ctx.strokeStyle = isCalibratingRef.current
+            ? 'rgba(212, 255, 0, 0.75)'
+            : 'rgba(212, 255, 0, 0.38)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([7, 6]);
+          ctx.beginPath();
+          ctx.roundRect(bx, boxTop, boxW, boxH, 18);
+          ctx.stroke();
+
+          // 簡易人體頭部與肩線參考輪廓
+          ctx.setLineDash([4, 4]);
+          const headR = Math.min(width, height) * 0.055;
+          const headY = boxTop + headR * 1.9;
+          ctx.beginPath();
+          ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 肩線參考
+          const shoulderY = headY + headR * 1.6;
+          ctx.beginPath();
+          ctx.moveTo(cx - boxW * 0.28, shoulderY);
+          ctx.lineTo(cx + boxW * 0.28, shoulderY);
+          ctx.stroke();
+
+          // 底部拍攝視角引導文字
+          const guideMsg = isCalibratingRef.current
+            ? '請自然站直、雙手放鬆垂放（3 秒動態校準）'
+            : isFullBody
+              ? '標準站位框 · 建議側面 45°~90° 拍攝全身'
+              : '標準站位框 · 半身入鏡即可（預留手臂活動空間）';
+
+          ctx.setLineDash([]);
+          ctx.font = '600 11px "Inter", "Noto Sans TC", system-ui, sans-serif';
+          const gw = ctx.measureText(guideMsg).width + 20;
+          const gy = Math.min(height - 32, boxTop + boxH - 26);
+          ctx.fillStyle = 'rgba(10, 10, 11, 0.76)';
+          ctx.beginPath();
+          ctx.roundRect(cx - gw / 2, gy, gw, 22, 11);
+          ctx.fill();
+          ctx.fillStyle = '#D4FF00';
+          ctx.fillText(guideMsg, cx - gw / 2 + 10, gy + 15);
+          ctx.restore();
+        }
       },
       [],
     );
@@ -540,15 +634,39 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         const rawImageData = cachedRawImageDataRef.current;
         const cfg = configRef.current;
 
-        // B. 手刻 Canvas 影像前處理（5x5 分離式高斯濾波 + YUV-Y 通道 8x8 CLAHE）
+        // 暫停或規格視窗開啟時，若設定與畫面皆未變動則跳過重複前處理與渲染（避免空轉吃滿 CPU）
+        const idleKey = `${localFrameCounter}|${cfg.enableGaussian}|${cfg.enableClahe}|${cfg.claheClipLimit}|${cfg.splitView}|${cfg.splitRatio.toFixed(3)}|${showSilhouetteRef.current}|${isDetectionActiveRef.current}|${isCalibratingRef.current}`;
+        if (!isActiveRunning && lastIdleRenderKeyRef.current === idleKey) {
+          return;
+        }
+        lastIdleRenderKeyRef.current = idleKey;
+
+        // 計算滑動視窗即時 FPS 與自適應降頻狀態（低於 18 FPS 時降低次要工作負載）
+        const now = performance.now();
+        const dt = (now - prevTs) / 1000;
+        prevTs = now;
+        if (dt > 0 && dt < 1.0) {
+          fpsWindow.push(dt);
+          if (fpsWindow.length > 30) fpsWindow.shift();
+        }
+        const avgDt =
+          fpsWindow.length > 0 ? fpsWindow.reduce((a, b) => a + b, 0) / fpsWindow.length : 0;
+        const fps = avgDt > 0 ? 1 / avgDt : 0;
+        const adaptiveThrottleActive = fpsWindow.length >= 10 && fps > 0 && fps < 18;
+
+        // B. 手刻 Canvas 影像前處理（5x5 分離式高斯濾波 + YUV-Y 通道 8x8 CLAHE，Zero-GC 緩衝複用）
         const { processed, elapsedMs: preprocessMs } = preprocessorRef.current.process(
           rawImageData,
           cfg,
         );
         procCtx.putImageData(processed, 0, 0);
 
-        // 每 3 幀或暫停狀態下更新即時亮度直方圖（讓單幀切換 CLAHE 時直方圖也能即時變化）
-        if (onHistogramUpdateRef.current && (!isActiveRunning || localFrameCounter % 3 === 0)) {
+        // 依自適應負載決定直方圖更新頻率（正常每 3 幀；低 FPS 降頻時每 10 幀）
+        const histStride = adaptiveThrottleActive ? 10 : 3;
+        if (
+          onHistogramUpdateRef.current &&
+          (!isActiveRunning || localFrameCounter % histStride === 0)
+        ) {
           const hist = CanvasImagePreprocessor.computeLuminanceHistograms(rawImageData, processed);
           onHistogramUpdateRef.current(hist);
         }
@@ -565,7 +683,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           dispCtx.putImageData(processed, 0, 0);
         }
 
-        // D. MediaPipe Pose 骨架推論、EMA 平滑與狀態機判定
+        // D. MediaPipe Pose 3D/2D 骨架推論、One Euro 自適應平滑與狀態機判定
         let inferenceMs = 0;
         let preprocCoreVis = 0;
         let allVis = 0;
@@ -577,12 +695,23 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         if (isActiveRunning && estimatorRef.current.isReady) {
           const infRes = estimatorRef.current.inferVideoFrame(procOffscreen);
           inferenceMs = infRes.inferenceMs;
+          lastUsing3DRef.current = infRes.hasWorldLandmarks;
 
-          const emaRes = smootherRef.current.update(infRes.landmarks);
+          const emaRes = smootherRef.current.update(infRes.landmarks, now);
           smoothed = emaRes.smoothed;
           jitterPx = emaRes.jitterPx;
           rawJitterPx = emaRes.rawJitterPx;
           lastSmoothedRef.current = smoothed;
+
+          // 若處於 3 秒自然站立動態校準中，採樣體型與基準角，不推進計數
+          if (isCalibratingRef.current && calibratorRef.current.isRunning) {
+            const cRes = calibratorRef.current.sample(smoothed);
+            setCalibProgress(cRes.progress);
+            setCalibRemainSec(cRes.remainingSec);
+            if (cRes.profile) {
+              onCalibrationCompleteRef.current(cRes.profile);
+            }
+          }
 
           const videoTimeSec = uploadedUrlRef.current ? video.currentTime : null;
           feedback = analyzerRef.current.update(smoothed, videoTimeSec);
@@ -602,9 +731,11 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             lowConfFramesRef.current += 1;
           }
 
+          // 自適應雙推論對照：低階裝置 FPS < 18 時自動降頻為每 25 幀抽樣一次，優先確保主追蹤流暢
+          const rawCompareStride = adaptiveThrottleActive ? 25 : 5;
           if (!cfg.enableGaussian && !cfg.enableClahe) {
             lastRawVisRef.current = preprocCoreVis;
-          } else if (localFrameCounter % 5 === 1) {
+          } else if (localFrameCounter % rawCompareStride === 1) {
             const rawLm = estimatorRef.current.inferRawComparison(rawOffscreen);
             if (rawLm) {
               lastRawVisRef.current = BaseExercise.meanVisibility(rawLm, feedback.coreLandmarkIds);
@@ -622,18 +753,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             ? (lowConfFramesRef.current / totalEvalFramesRef.current) * 100
             : 0;
 
-        // E. 計算滑動視窗即時 FPS
-        const now = performance.now();
-        const dt = (now - prevTs) / 1000;
-        prevTs = now;
-        if (dt > 0 && dt < 1.0) {
-          fpsWindow.push(dt);
-          if (fpsWindow.length > 30) fpsWindow.shift();
-        }
-        const avgDt =
-          fpsWindow.length > 0 ? fpsWindow.reduce((a, b) => a + b, 0) / fpsWindow.length : 0;
-        const fps = avgDt > 0 ? 1 / avgDt : 0;
-
         // F. 繪製頂層骨架 HUD 並回傳單幀結果
         drawOverlayHUD(overCtx, targetW, targetH, smoothed, feedback, cfg);
 
@@ -648,6 +767,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             rawJitterPx,
             jitterPx,
             lowConfRatioPct,
+            using3DWorld: lastUsing3DRef.current,
+            adaptiveThrottleActive,
           });
         }
       };
@@ -723,8 +844,34 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           </div>
         )}
 
+        {/* 3 秒自然站立動態體型校準倒數浮層 */}
+        {isCalibrating && (
+          <div className="absolute top-14 left-1/2 z-30 w-[90%] max-w-sm -translate-x-1/2 rounded-2xl border border-[#D4FF00]/60 bg-[#141416]/95 px-4 py-3 text-center shadow-2xl backdrop-blur-md">
+            <div className="flex items-center justify-between text-xs font-bold text-[#D4FF00]">
+              <span>3 秒體型與基準角動態校準中</span>
+              <span className="font-mono">{calibRemainSec.toFixed(1)}s</span>
+            </div>
+            <p className="mt-1 text-[11px] text-zinc-300">
+              請自然站直、雙手放鬆垂放，系統正在量測您的股脛比例與鏡頭傾角...
+            </p>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div
+                style={{ width: `${Math.round(calibProgress * 100)}%` }}
+                className="h-full rounded-full bg-[#D4FF00] transition-all duration-75"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={onCancelCalibration}
+              className="mt-2 text-[11px] text-zinc-400 hover:text-white"
+            >
+              取消校準
+            </button>
+          </div>
+        )}
+
         {/* 姿勢違規或超時低可見度浮動警示橫幅 */}
-        {isDetectionActive && lastFeedbackRef.current && lastFeedbackRef.current.warnings.length > 0 && (
+        {isDetectionActive && !isCalibrating && lastFeedbackRef.current && lastFeedbackRef.current.warnings.length > 0 && (
           <div className="pointer-events-none absolute top-14 left-1/2 z-20 w-[92%] max-w-lg -translate-x-1/2">
             <div className="flex items-center justify-center gap-2.5 rounded-full bg-[#141416]/92 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-2xl backdrop-blur-md">
               <AlertTriangle className="h-4 w-4 shrink-0 text-[#FF453A]" />

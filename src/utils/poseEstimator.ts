@@ -9,7 +9,12 @@
  * 3. 自動將正規化 (0~1) 座標轉換為真實影像像素座標 (x * width, y * height)，消除 16:9 長寬比角度失真。
  */
 
-import { FilesetResolver, PoseLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
+import {
+  FilesetResolver,
+  PoseLandmarker,
+  type Landmark,
+  type NormalizedLandmark,
+} from '@mediapipe/tasks-vision';
 import type { LandmarksMap } from '../types/fitness';
 
 const LOCAL_WASM_BASE = '/wasm';
@@ -83,13 +88,13 @@ export class PoseEstimatorService {
   }
 
   /**
-   * 針對前處理後之 Canvas 執行連續視訊骨架推論，回傳像素尺度 33 關節點與推論耗時（ms）。
+   * 針對前處理後之 Canvas 執行連續視訊骨架推論，回傳融合 2D 像素與 3D 世界座標（公尺）之 33 關節點與耗時（ms）。
    */
   public inferVideoFrame(
     sourceCanvas: HTMLCanvasElement,
-  ): { landmarks: LandmarksMap | null; inferenceMs: number } {
+  ): { landmarks: LandmarksMap | null; inferenceMs: number; hasWorldLandmarks: boolean } {
     if (!this.videoLandmarker) {
-      return { landmarks: null, inferenceMs: 0 };
+      return { landmarks: null, inferenceMs: 0, hasWorldLandmarks: false };
     }
 
     const t0 = performance.now();
@@ -103,15 +108,21 @@ export class PoseEstimatorService {
     const inferenceMs = performance.now() - t0;
 
     if (!result.landmarks || result.landmarks.length === 0) {
-      return { landmarks: null, inferenceMs };
+      return { landmarks: null, inferenceMs, hasWorldLandmarks: false };
     }
+
+    const worldList =
+      result.worldLandmarks && result.worldLandmarks.length > 0
+        ? result.worldLandmarks[0]
+        : undefined;
 
     const landmarks = PoseEstimatorService.convertToPixelMap(
       result.landmarks[0],
       sourceCanvas.width,
       sourceCanvas.height,
+      worldList,
     );
-    return { landmarks, inferenceMs };
+    return { landmarks, inferenceMs, hasWorldLandmarks: Boolean(worldList) };
   }
 
   /**
@@ -126,6 +137,7 @@ export class PoseEstimatorService {
         result.landmarks[0],
         rawCanvas.width,
         rawCanvas.height,
+        result.worldLandmarks?.[0],
       );
     } catch {
       return null;
@@ -136,15 +148,24 @@ export class PoseEstimatorService {
     rawList: NormalizedLandmark[],
     width: number,
     height: number,
+    worldList?: Landmark[],
   ): LandmarksMap {
     const map: LandmarksMap = {};
     for (let idx = 0; idx < rawList.length; idx++) {
       const lm = rawList[idx];
+      const wlm = worldList?.[idx];
       map[idx] = {
         x: lm.x * width,
         y: lm.y * height,
         z: lm.z * width,
         visibility: typeof lm.visibility === 'number' ? lm.visibility : 1.0,
+        ...(wlm
+          ? {
+              wx: wlm.x,
+              wy: wlm.y,
+              wz: wlm.z,
+            }
+          : {}),
       };
     }
     return map;
