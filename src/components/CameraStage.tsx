@@ -48,6 +48,8 @@ export interface CameraStageHandle {
   getOverlayCanvas: () => HTMLCanvasElement | null;
   seekVideo: (timeSec: number) => void;
   restartVideo: () => void;
+  pauseVideo: () => void;
+  resetVideoToStart: () => void;
   resetMetricsCounters: () => void;
 }
 
@@ -164,6 +166,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
     onFrameResultRef.current = onFrameResult;
     const onHistogramUpdateRef = useRef(onHistogramUpdate);
     onHistogramUpdateRef.current = onHistogramUpdate;
+    const onRestartVideoWithResetRef = useRef(onRestartVideoWithReset);
+    onRestartVideoWithResetRef.current = onRestartVideoWithReset;
 
     const cachedRawImageDataRef = useRef<ImageData | null>(null);
     const lastFeedbackRef = useRef<ExerciseFeedback | null>(null);
@@ -198,9 +202,24 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         video.currentTime = 0;
         setVideoTime(0);
         cachedRawImageDataRef.current = null;
+        lastIdleRenderKeyRef.current = '';
         if (isDetectionActiveRef.current && !isPausedRef.current) {
           void video.play().catch(() => {});
         }
+      },
+      pauseVideo: () => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.pause();
+      },
+      resetVideoToStart: () => {
+        const video = videoRef.current;
+        if (!video || !uploadedUrlRef.current) return;
+        video.pause();
+        video.currentTime = 0;
+        setVideoTime(0);
+        cachedRawImageDataRef.current = null;
+        lastIdleRenderKeyRef.current = '';
       },
       resetMetricsCounters,
     }));
@@ -248,7 +267,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
 
         if (uploadedVideoUrl) {
           video.src = uploadedVideoUrl;
-          video.loop = true;
+          // 關閉原生 loop，改以 onEnded 手動觸發完整狀態機/濾波器重置後再重播
+          video.loop = false;
           video.muted = true;
           video.playsInline = true;
           video.playbackRate = videoPlaybackRate;
@@ -558,8 +578,11 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       [],
     );
 
-    // 4. 核心即時影像前處理 + 姿態估測主迴圈
+    // 4. 核心即時影像前處理 + 姿態估測主迴圈（非偵測狀態下停止 rAF 迴圈）
     useEffect(() => {
+      if (!isDetectionActive) {
+        return;
+      }
       if (!rawOffscreenRef.current) {
         rawOffscreenRef.current = document.createElement('canvas');
       }
@@ -775,7 +798,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
 
       rafId = requestAnimationFrame(tick);
       return () => cancelAnimationFrame(rafId);
-    }, [drawOverlayHUD]);
+    }, [drawOverlayHUD, isDetectionActive]);
 
     // 5. Before / After 左右分割滑桿互動拖曳處理
     const updateSplitFromClientX = useCallback(
@@ -816,6 +839,15 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             const v = e.currentTarget;
             if (Number.isFinite(v.duration)) {
               setVideoDuration(v.duration);
+            }
+          }}
+          onSeeked={() => {
+            cachedRawImageDataRef.current = null;
+            lastIdleRenderKeyRef.current = '';
+          }}
+          onEnded={() => {
+            if (uploadedUrlRef.current && isDetectionActiveRef.current && !isPausedRef.current) {
+              onRestartVideoWithResetRef.current();
             }
           }}
         />

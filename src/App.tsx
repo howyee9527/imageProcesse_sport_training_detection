@@ -282,6 +282,7 @@ export const App: React.FC = () => {
 
   const handleFinishWorkout = useCallback(() => {
     stopAllVoice();
+    stageRef.current?.pauseVideo();
     setIsPaused(true);
     setIsSummaryOpen(true);
   }, [stopAllVoice]);
@@ -292,9 +293,16 @@ export const App: React.FC = () => {
     csvRecordsRef.current = [];
     setLoggedCount(0);
     setIsLogging(false);
-    setIsPaused(false);
     resetAllTracking(activeAnalyzer);
-  }, [activeAnalyzer, resetAllTracking]);
+
+    if (uploadedVideoUrl) {
+      // 本地影片模式：歸零至第 0 秒並保持暫停，避免在原進度繼續播放
+      setIsPaused(true);
+      stageRef.current?.resetVideoToStart();
+    } else {
+      setIsPaused(false);
+    }
+  }, [activeAnalyzer, resetAllTracking, uploadedVideoUrl]);
 
   const handleExportSummaryCsv = useCallback(() => {
     if (csvRecordsRef.current.length > 0) {
