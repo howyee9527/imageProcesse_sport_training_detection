@@ -389,7 +389,7 @@ export const App: React.FC = () => {
     }
   }, [exerciseKey]);
 
-  // 載入本地測試影片：同步重置紀錄，並先展示標準動作規格說明再開始影片偵測
+  // 載入本地測試影片：自動取消校準並採用標準人體比例（避免影片開頭微蹲誤校準），並重置紀錄
   const handleUploadVideo = useCallback(
     (file: File) => {
       setUploadedVideoUrl((prev) => {
@@ -399,12 +399,14 @@ export const App: React.FC = () => {
       setUploadedVideoName(file.name);
       setVideoPlaybackRate(1);
       setIsPaused(false);
+      setIsCalibrating(false);
+      handleClearCalibration();
       resetAllTracking(activeAnalyzer);
       if (autoShowSpecOnSwitch) {
         setIsSpecModalOpen(true);
       }
     },
-    [activeAnalyzer, autoShowSpecOnSwitch, resetAllTracking],
+    [activeAnalyzer, autoShowSpecOnSwitch, handleClearCalibration, resetAllTracking],
   );
 
   const handleUseLiveCamera = useCallback(() => {

@@ -20,6 +20,7 @@ import {
   PRESS_READY_ELBOW_ANGLE,
   PRESS_READY_UPPER_ARM_MAX_ANGLE,
   PRESS_READY_WRIST_Y_RATIO,
+  PRESS_RETURN_HYSTERESIS,
   PRESS_RIGHT_IDS,
   PRESS_TOP_ELBOW_ANGLE,
   PRESS_TOP_UPPER_ARM_MIN_ANGLE,
@@ -194,6 +195,12 @@ export class OverheadPressAnalyzer extends BaseExercise {
       upperArmElevationAngle < PRESS_READY_UPPER_ARM_MAX_ANGLE &&
       wristShoulderYDist <= upperArmLen * PRESS_READY_WRIST_Y_RATIO;
 
+    // 回正計數緩衝容差（+4°），避免影片壓縮造成最後 2° 誤差漏計
+    const isReturnReadyPose =
+      elbowAngle < PRESS_READY_ELBOW_ANGLE + PRESS_RETURN_HYSTERESIS &&
+      upperArmElevationAngle < PRESS_READY_UPPER_ARM_MAX_ANGLE + PRESS_RETURN_HYSTERESIS &&
+      wristShoulderYDist <= upperArmLen * (PRESS_READY_WRIST_Y_RATIO + 0.08);
+
     // 頂點達標條件：肩—肘—腕 > 160°、大臂抬舉角 > 150°、手腕高於肩膀 > 0.8 上臂長，且符合垂直度（嚴防斜舉卡視角）
     const isTopPose =
       elbowAngle > PRESS_TOP_ELBOW_ANGLE &&
@@ -331,7 +338,7 @@ export class OverheadPressAnalyzer extends BaseExercise {
         }
       }
     } else if (this.stage === 'UP') {
-      if (isReadyPose) {
+      if (isReturnReadyPose) {
         this.readyHold += 1;
         if (this.readyHold >= PRESS_MIN_HOLD_FRAMES) {
           this.repCount += 1;

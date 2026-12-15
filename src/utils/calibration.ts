@@ -83,7 +83,11 @@ export class StanceCalibrator {
           this.has3DSamples = true;
         }
         if (h && k && a && h.visibility >= MIN_LANDMARK_VISIBILITY && k.visibility >= MIN_LANDMARK_VISIBILITY && a.visibility >= MIN_LANDMARK_VISIBILITY) {
-          this.kneeSamples.push(calculateAngle(h, k, a));
+          const kneeAngle = calculateAngle(h, k, a);
+          // 僅採樣明確直立站姿（>= 145°），避免誤將微蹲姿態記錄為站立基準
+          if (kneeAngle >= 145) {
+            this.kneeSamples.push(kneeAngle);
+          }
           const thighLen = calculateSegmentLength(h, k);
           const shinLen = calculateSegmentLength(k, a);
           if (shinLen > EPSILON) {
@@ -94,7 +98,10 @@ export class StanceCalibrator {
           }
         }
         if (s && e && w && s.visibility >= MIN_LANDMARK_VISIBILITY && e.visibility >= MIN_LANDMARK_VISIBILITY && w.visibility >= MIN_LANDMARK_VISIBILITY) {
-          this.elbowSamples.push(calculateAngle(s, e, w));
+          const elbowAngle = calculateAngle(s, e, w);
+          if (elbowAngle >= 135) {
+            this.elbowSamples.push(elbowAngle);
+          }
         }
         if (h && s && h.visibility >= MIN_LANDMARK_VISIBILITY && s.visibility >= MIN_LANDMARK_VISIBILITY) {
           this.torsoSamples.push(calculateVerticalAngle(h, s, true));

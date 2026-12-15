@@ -45,6 +45,7 @@ export const SQUAT_LEFT_IDS = [11, 23, 25, 27] as const; // 左：肩、髖、�
 export const SQUAT_RIGHT_IDS = [12, 24, 26, 28] as const; // 右：肩、髖、膝、踝
 
 export const SQUAT_STAND_ANGLE = 160.0; // 完全站立之膝關節下限角（>= 160°）
+export const SQUAT_STAND_HYSTERESIS = 4.0; // 起身回正緩衝容差（156° 即視為完成回正，補償影片壓縮誤差）
 export const SQUAT_SQUATTING_ANGLE = 145.0; // 進入下蹲階段之膝關節門檻角（< 145° 啟用生物力學姿勢檢測）
 export const SQUAT_SHALLOW_MAX_ANGLE = 135.0; // 曾明顯下蹲但未達標之半程深蹲上限角
 export const SQUAT_RETURN_STAND_ANGLE = 155.0; // 半程深蹲折返回升觸發警告門檻
@@ -100,6 +101,7 @@ export const PRESS_RIGHT_IDS = [12, 14, 16] as const; // 右：肩、肘、腕�
 
 export const PRESS_READY_ELBOW_ANGLE = 95.0; // 起始/下放重置：肩—肘—腕夾角 < 95°
 export const PRESS_READY_UPPER_ARM_MAX_ANGLE = 60.0; // 起始/下放重置：大臂抬舉角（相對垂直向下）< 60°
+export const PRESS_RETURN_HYSTERESIS = 4.0; // 下放回正緩衝容差（補償影片壓縮角度誤差）
 export const PRESS_READY_WRIST_Y_RATIO = 0.75; // 預備姿態手腕與肩膀垂直距離上限（<= 0.75 * 上臂長）
 export const PRESS_TOP_ELBOW_ANGLE = 160.0; // 推舉達標：肩—肘—腕夾角 > 160°
 export const PRESS_TOP_UPPER_ARM_MIN_ANGLE = 150.0; // 推舉達標：大臂抬舉角（相對垂直向下）> 150°

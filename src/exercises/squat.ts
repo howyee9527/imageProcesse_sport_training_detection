@@ -26,6 +26,7 @@ import {
   SQUAT_SHALLOW_MAX_ANGLE,
   SQUAT_SQUATTING_ANGLE,
   SQUAT_STAND_ANGLE,
+  SQUAT_STAND_HYSTERESIS,
   SQUAT_TORSO_MAX_ANGLE,
   SQUAT_VALGUS_MIN_ANKLE_WIDTH_PX,
   SQUAT_VALGUS_RATIO,
@@ -170,6 +171,7 @@ export class SquatAnalyzer extends BaseExercise {
     const kneeAngle = calculateAngle(hip, knee, ankle);
     const torsoAngle = calculateVerticalAngle(hip, shoulder, true);
     const effectiveStandAngle = this.calibration?.adjustedSquatStandAngle ?? SQUAT_STAND_ANGLE;
+    const effectiveReturnStandAngle = effectiveStandAngle - SQUAT_STAND_HYSTERESIS;
     const effectiveTorsoMax = this.calibration?.adjustedSquatTorsoMax ?? SQUAT_TORSO_MAX_ANGLE;
 
     // 2. 計算下蹲深度進度百分比：站立基準角 -> 0%, 100° -> 100%
@@ -284,7 +286,7 @@ export class SquatAnalyzer extends BaseExercise {
     let completedRep: RepRecord | null = null;
 
     if (this.stage === 'IDLE') {
-      if (kneeAngle >= effectiveStandAngle) {
+      if (kneeAngle >= effectiveReturnStandAngle) {
         this.standHold += 1;
         if (this.standHold >= SQUAT_MIN_HOLD_FRAMES) {
           this.stage = 'UP';
@@ -341,7 +343,7 @@ export class SquatAnalyzer extends BaseExercise {
         }
       }
     } else if (this.stage === 'DOWN') {
-      if (kneeAngle >= effectiveStandAngle) {
+      if (kneeAngle >= effectiveReturnStandAngle) {
         this.standHold += 1;
         if (this.standHold >= SQUAT_MIN_HOLD_FRAMES) {
           this.repCount += 1;
