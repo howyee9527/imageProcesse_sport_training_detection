@@ -170,6 +170,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
     onRestartVideoWithResetRef.current = onRestartVideoWithReset;
 
     const cachedRawImageDataRef = useRef<ImageData | null>(null);
+    const lastProcessedVideoTimeRef = useRef<number>(-1);
+    const lastVideoUiSyncMsRef = useRef<number>(0);
     const lastFeedbackRef = useRef<ExerciseFeedback | null>(null);
     const lastSmoothedRef = useRef<LandmarksMap | null>(null);
     const lastRawVisRef = useRef<number>(0);
@@ -195,6 +197,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         video.currentTime = clamped;
         setVideoTime(clamped);
         cachedRawImageDataRef.current = null;
+        lastProcessedVideoTimeRef.current = -1;
       },
       restartVideo: () => {
         const video = videoRef.current;
@@ -202,6 +205,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         video.currentTime = 0;
         setVideoTime(0);
         cachedRawImageDataRef.current = null;
+        lastProcessedVideoTimeRef.current = -1;
         lastIdleRenderKeyRef.current = '';
         if (isDetectionActiveRef.current && !isPausedRef.current) {
           void video.play().catch(() => {});
@@ -219,6 +223,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         video.currentTime = 0;
         setVideoTime(0);
         cachedRawImageDataRef.current = null;
+        lastProcessedVideoTimeRef.current = -1;
         lastIdleRenderKeyRef.current = '';
       },
       resetMetricsCounters,
@@ -256,6 +261,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
       let cancelled = false;
       setCameraError(null);
       cachedRawImageDataRef.current = null;
+      lastProcessedVideoTimeRef.current = -1;
       setVideoTime(0);
       setVideoDuration(0);
 
@@ -612,9 +618,11 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           return;
         }
 
-        const aspect = video.videoHeight / video.videoWidth;
-        const targetW = PROCESS_TARGET_WIDTH;
-        const targetH = Math.max(180, Math.round(targetW * aspect));
+        // 依最長邊等比例縮放至 PROCESS_TARGET_WIDTH (640px)，避免直向 9:16 影片高度暴增導致 3 倍像素運算卡頓
+        const maxDim = Math.max(video.videoWidth, video.videoHeight);
+        const scale = maxDim > PROCESS_TARGET_WIDTH ? PROCESS_TARGET_WIDTH / maxDim : 1;
+        const targetW = Math.max(180, Math.round(video.videoWidth * scale));
+        const targetH = Math.max(180, Math.round(video.videoHeight * scale));
 
         for (const cvs of [rawOffscreen, procOffscreen, displayCanvas, overlayCanvas]) {
           if (cvs.width !== targetW || cvs.height !== targetH) {
@@ -630,11 +638,27 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         if (!rawCtx || !procCtx || !dispCtx || !overCtx) return;
 
         const isActiveRunning = !isPausedRef.current && isDetectionActiveRef.current;
+        const isVideoSource = Boolean(uploadedUrlRef.current);
+
+        // 本地影片影格去重：若瀏覽器尚未解碼出下一張新影格，跳過重複前處理、MediaPipe 與狀態機計數
+        if (isActiveRunning && isVideoSource) {
+          if (video.paused || video.ended) {
+            return;
+          }
+          const curTime = video.currentTime;
+          if (
+            lastProcessedVideoTimeRef.current >= 0 &&
+            Math.abs(curTime - lastProcessedVideoTimeRef.current) < 1e-4
+          ) {
+            return;
+          }
+          lastProcessedVideoTimeRef.current = curTime;
+        }
 
         // A. 擷取原始影格
         if (isActiveRunning || !cachedRawImageDataRef.current) {
           rawCtx.save();
-          const shouldMirror = !uploadedUrlRef.current && facingModeRef.current === 'user';
+          const shouldMirror = !isVideoSource && facingModeRef.current === 'user';
           if (shouldMirror) {
             rawCtx.translate(targetW, 0);
             rawCtx.scale(-1, 1);
@@ -647,7 +671,9 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           rawCtx.putImageData(cachedRawImageDataRef.current, 0, 0);
         }
 
-        if (uploadedUrlRef.current && localFrameCounter % 5 === 0) {
+        const now = performance.now();
+        if (isVideoSource && now - lastVideoUiSyncMsRef.current >= 250) {
+          lastVideoUiSyncMsRef.current = now;
           setVideoTime(video.currentTime || 0);
           if (Number.isFinite(video.duration)) {
             setVideoDuration(video.duration);
@@ -665,7 +691,6 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
         lastIdleRenderKeyRef.current = idleKey;
 
         // 計算滑動視窗即時 FPS 與自適應降頻狀態（低於 18 FPS 時降低次要工作負載）
-        const now = performance.now();
         const dt = (now - prevTs) / 1000;
         prevTs = now;
         if (dt > 0 && dt < 1.0) {
@@ -720,7 +745,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           inferenceMs = infRes.inferenceMs;
           lastUsing3DRef.current = infRes.hasWorldLandmarks;
 
-          const emaRes = smootherRef.current.update(infRes.landmarks, now);
+          const filterTimestampMs = isVideoSource ? video.currentTime * 1000 : now;
+          const emaRes = smootherRef.current.update(infRes.landmarks, filterTimestampMs);
           smoothed = emaRes.smoothed;
           jitterPx = emaRes.jitterPx;
           rawJitterPx = emaRes.rawJitterPx;
@@ -754,8 +780,8 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
             lowConfFramesRef.current += 1;
           }
 
-          // 自適應雙推論對照：低階裝置 FPS < 18 時自動降頻為每 25 幀抽樣一次，優先確保主追蹤流暢
-          const rawCompareStride = adaptiveThrottleActive ? 25 : 5;
+          // 降低雙推論抽樣頻率（每 15 幀；低 FPS 時每 30 幀），避免同步 IMAGE 推論造成影片卡頓
+          const rawCompareStride = adaptiveThrottleActive ? 30 : 15;
           if (!cfg.enableGaussian && !cfg.enableClahe) {
             lastRawVisRef.current = preprocCoreVis;
           } else if (localFrameCounter % rawCompareStride === 1) {
@@ -843,6 +869,7 @@ export const CameraStage = React.forwardRef<CameraStageHandle, CameraStageProps>
           }}
           onSeeked={() => {
             cachedRawImageDataRef.current = null;
+            lastProcessedVideoTimeRef.current = -1;
             lastIdleRenderKeyRef.current = '';
           }}
           onEnded={() => {
